@@ -3922,11 +3922,20 @@ def build_interactive_lattice_html(lattice) -> str:
         const latest = new Map();
         for (const ev of operationLog) if (ev.type === "P") latest.set(ev.starId,ev.sign);
         const used=[...latest].map(([id,sign])=>({star:starById.get(id),sign})).filter(x=>x.star);
-        if (used.length) traces.push({name:"applied-projectors",type:"scatter",mode:"text",
+        const erasingProjectors = currentMode === "ERASE";
+        if (used.length) traces.push({name:"applied-projectors",type:"scatter",
+          mode:erasingProjectors?"markers+text":"text",
           x:used.map(x=>x.star.center[0]),y:used.map(x=>x.star.center[1]),
+          customdata:used.map(x=>x.star.id),
+          marker:{size:26,color:"rgba(37,99,235,0.12)",
+            line:{width:1,color:"#2563eb"}},
           text:used.map(x=>x.sign===1?"P+":"P-"),
           textfont:{size:14,color:"#0f172a",family:"Arial, sans-serif"},
-          textposition:"middle center",hoverinfo:"skip",showlegend:false});
+          textposition:"middle center",hoverinfo:erasingProjectors?"all":"skip",
+          hovertemplate:erasingProjectors
+            ?"<b>Erase all projectors on star A%{customdata}</b><extra></extra>"
+            :undefined,
+          showlegend:false});
       }
 
       const layout = {
@@ -4069,6 +4078,36 @@ def build_interactive_lattice_html(lattice) -> str:
       pendingCZ = null;
       render();
       setStatus(`Applied CZ to qubits ${a} and ${b}.`);
+    }
+
+    function handleEraseProjector(starId) {
+      if (!starById.has(starId)) return;
+      const count = operationLog.filter(ev => ev.type === "P" && ev.starId === starId).length;
+      if (!count) {
+        setStatus(`Star A${starId} has no projectors to erase.`);
+        return;
+      }
+
+      pushHistory(`erasing ${count} projector${count===1?"":"s"} on A${starId}`);
+
+      // Like qubit Erase, remove every operation of this kind at the target.
+      // P events have qubits:[], so they must be selected by starId.
+      operationLog = operationLog
+        .filter(ev => !(ev.type === "P" && ev.starId === starId))
+        // A former p=1 shortcut may be invalid after an earlier P is removed.
+        .map(ev => ev.type === "P" && ev.autoTrivial === true
+          ? {...ev, autoTrivial:false} : ev);
+
+      if (anyonKind) {
+        clearAnyonGuidance();
+        currentMode = "ERASE";
+        updateActiveModeButtons();
+      }
+      mainExactKey = null;
+      mainExactState = null;
+      mainStarExpectationCache.clear();
+      render();
+      setStatus(`Erased ${count} projector${count===1?"":"s"} on A${starId}.`);
     }
 
     function handleErase(siteId) {
@@ -5783,7 +5822,7 @@ def build_interactive_lattice_html(lattice) -> str:
           clearAnyonGuidance();
         }
         currentMode = btn.dataset.mode;
-        if (isProjectorMode()) {
+        if (isProjectorMode() || currentMode === "ERASE") {
           expectationMode = null;
           inspectedObject = null;
           updateExpectationButtons();
@@ -5802,7 +5841,7 @@ def build_interactive_lattice_html(lattice) -> str:
           );
         } else if (currentMode === "ERASE") {
           setStatus(
-            "Mode: Erase. Click a qubit to remove its local operator and any CZ connected to it."
+            "Mode: Erase. Click a qubit to remove its local operators and connected CZs, or click a visible P+/P- label to remove all projectors on that star."
           );
         } else {
           setStatus(`Mode: ${currentMode}`);
@@ -7167,6 +7206,10 @@ def build_interactive_lattice_html(lattice) -> str:
       const traceName = (point.data && point.data.name)
         || (point.fullData && point.fullData.name)
         || "";
+      if (traceName === "applied-projectors") {
+        if (currentMode === "ERASE") handleEraseProjector(Number(point.customdata));
+        return;
+      }
       if (traceName === "m2-options") {
         if (isPairMagneticGuide()) handleMPairBond(String(point.customdata));
         return;
