@@ -652,6 +652,8 @@ def build_interactive_lattice_html(lattice) -> str:
     /* Calculation-only operator drafts. These never enter a state's gate log. */
     .designer-toolbar {margin:8px 0;}
     .designer-toolbar .designer-mode.active {background:#ccfbf1;border-color:#0d9488;color:#115e59;}
+    .designer-toolbar #defined-operators-select {min-width:180px;max-width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:7px 9px;background:white;font-size:13px;}
+    .designer-toolbar #defined-operators-select:disabled {opacity:.48;cursor:not-allowed;}
     .designer-save-row {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0 12px;}
     .designer-save-row select {min-width:190px;max-width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:8px;background:white;font-size:13px;}
     .designer-save-row label {font-size:13px;color:#475569;}
@@ -684,6 +686,10 @@ def build_interactive_lattice_html(lattice) -> str:
         <option value="e_R">e_R</option>
         <option value="e_B">e_B</option>
         <option value="e_G">e_G</option>
+        <option value="e_BG">e_BG (Blue + Green Z strings)</option>
+        <option value="e_BR">e_BR (Blue + Red Z strings)</option>
+        <option value="e_RG">e_RG (Red + Green Z strings)</option>
+        <option value="e_RGB">e_RGB (Red + Green + Blue Z strings)</option>
         <option value="m_R">m_R</option>
         <option value="m_B">m_B</option>
         <option value="m_G">m_G</option>
@@ -707,10 +713,10 @@ def build_interactive_lattice_html(lattice) -> str:
 
     <div class="toolbar" aria-label="Operations toolbar">
       <span class="toolbar-label">Operations</span>
-      <button class="btn mode-btn active" data-mode="Z">Z</button>
-      <button class="btn mode-btn" data-mode="X">X</button>
-      <button class="btn mode-btn" data-mode="R" title="R = exp(+iπ Z/4)">R</button>
-      <button class="btn mode-btn" data-mode="CZ">CZ</button>
+      <button class="btn mode-btn active" data-mode="Z" title="Append Z to the ordered circuit; use Undo or Erase to remove">Z</button>
+      <button class="btn mode-btn" data-mode="X" title="Append X to the ordered circuit, including on a qubit used before">X</button>
+      <button class="btn mode-btn" data-mode="R" title="Append R = exp(+iπ Z/4) to the ordered circuit">R</button>
+      <button class="btn mode-btn" data-mode="CZ" title="Append CZ between two qubits; repeating a pair adds another gate">CZ</button>
       <button class="btn mode-btn" data-mode="P_PLUS" title="Postselect star Aₛ = +1; Pₛ⁺ = (I + Aₛ)/2">P+</button>
       <button class="btn mode-btn" data-mode="P_MINUS" title="Postselect star Aₛ = −1; Pₛ⁻ = (I − Aₛ)/2">P-</button>
       <button class="btn mode-btn" data-mode="ERASE">Erase</button>
@@ -876,6 +882,10 @@ def build_interactive_lattice_html(lattice) -> str:
         <button type="button" class="btn designer-expression" data-designer-expression="DIVIDE" title="Divide the preceding product or bracketed expression by a scalar">÷</button>
         <button type="button" class="btn designer-expression" data-designer-expression="LPAREN" title="Open a bracket">(</button>
         <button type="button" class="btn designer-expression" data-designer-expression="RPAREN" title="Close a bracket">)</button>
+        <label class="toolbar-label" for="defined-operators-select">Defined operators</label>
+        <select id="defined-operators-select" aria-label="Insert a previously defined operator into this expression" title="Insert a saved operator as a reusable symbolic factor">
+          <option value="">Insert saved operator…</option>
+        </select>
       </div>
       <div class="designer-save-row" aria-label="Save operator combinations">
         <input class="state-name-input" id="operator-name-input" type="text" maxlength="100" placeholder="Operator name" aria-label="Name for operator combination" />
@@ -890,7 +900,7 @@ def build_interactive_lattice_html(lattice) -> str:
         <form id="operator-scalar-form">
           <h3 id="operator-scalar-title">Multiply by a scalar</h3>
           <label for="operator-scalar-input">Scalar</label>
-          <input id="operator-scalar-input" type="text" inputmode="decimal" maxlength="40" autocomplete="off" placeholder="e.g. 3" aria-describedby="operator-scalar-error" />
+          <input id="operator-scalar-input" type="text" maxlength="90" autocomplete="off" placeholder="e.g. 4i or 5+6i" aria-describedby="operator-scalar-error" />
           <div id="operator-scalar-error" class="designer-status" role="alert"></div>
           <div class="operator-scalar-actions">
             <button type="button" class="btn action" id="operator-scalar-cancel">Cancel</button>
@@ -1005,6 +1015,7 @@ def build_interactive_lattice_html(lattice) -> str:
     const operatorNameInput = document.getElementById('operator-name-input');
     const saveOperatorsBtn = document.getElementById('save-operators-btn');
     const savedOperatorsSelect = document.getElementById('saved-operators-select');
+    const definedOperatorsSelect = document.getElementById('defined-operators-select');
     const operatorUndoBtn = document.getElementById('operator-undo-btn');
     const operatorClearBtn = document.getElementById('operator-clear-btn');
     const operatorProduct = document.getElementById('operator-product');
@@ -1060,10 +1071,14 @@ def build_interactive_lattice_html(lattice) -> str:
     // A single-colour m circuit is recompiled CZ first, then X.
     // A two-colour m2 ribbon instead keeps TWO ordered factor blocks:
     // first-colour CZ -> X, THEN second-colour CZ -> X.
-    let anyonKind = null;      // "e", "m", "m2", "s1" or "s2"; null disables guide
+    let anyonKind = null;      // e/e2/e3, m/m2, f/f2, s1/s2, or null
     let anyonColor = null;     // "Red", "Blue", "Green", or null
     let anyonQubits = [];      // selected Z or X physical qubits
-    let anyonStarPath = [];    // oriented e-star path (after 2nd Z)
+    let anyonStarPath = [];    // oriented single-colour e-star path (after 2nd Z)
+    // A composite e guide is a product of independently extendable coloured
+    // Z strings. Nothing is removed when a second colour or guide is added.
+    let eMultiColors = [];
+    let eMultiPaths = {};      // e.g. {Red:{qubits:[...],starPath:[...]},Blue:...}
     let mTrianglePath = [];    // oriented monochromatic triangle path
     let mAutoCZ = [];         // automatic CZ pairs in current m ribbon
     let mOptionCache = null;  // computed options for the current m path
@@ -1351,32 +1366,6 @@ def build_interactive_lattice_html(lattice) -> str:
       });
     }
 
-    function removeLatestLocalOperation(siteId, type) {
-      for (let i = operationLog.length - 1; i >= 0; i--) {
-        const event = operationLog[i];
-        if (event.type === type && event.qubits.length === 1 && event.qubits[0] === siteId) {
-          operationLog.splice(i, 1);
-          return;
-        }
-      }
-    }
-
-    function removeCZOperation(a, b) {
-      const key = pairKey(a, b);
-
-      for (let i = operationLog.length - 1; i >= 0; i--) {
-        const event = operationLog[i];
-        if (event.type !== "CZ" || event.qubits.length !== 2) {
-          continue;
-        }
-
-        if (pairKey(event.qubits[0], event.qubits[1]) === key) {
-          operationLog.splice(i, 1);
-          return;
-        }
-      }
-    }
-
     function syncVisibleLocalOp(siteId) {
       for (let i = operationLog.length - 1; i >= 0; i--) {
         const event = operationLog[i];
@@ -1393,11 +1382,6 @@ def build_interactive_lattice_html(lattice) -> str:
       return a < b ? `${a}-${b}` : `${b}-${a}`;
     }
 
-    function hasCZPair(a, b) {
-      const key = pairKey(a, b);
-      return czPairs.some(([u, v]) => pairKey(u, v) === key);
-    }
-
     function isNearestNeighbor(a, b) {
       return nearestNeighborKeys.has(pairKey(a, b));
     }
@@ -1412,6 +1396,8 @@ def build_interactive_lattice_html(lattice) -> str:
         anyonColor: anyonColor,
         anyonQubits: [...anyonQubits],
         anyonStarPath: [...anyonStarPath],
+        eMultiColors: [...eMultiColors],
+        eMultiPaths: JSON.parse(JSON.stringify(eMultiPaths)),
         mTrianglePath: [...mTrianglePath],
         mAutoCZ: mAutoCZ.map(pair => [...pair]),
         mGuideId: mGuideId,
@@ -1450,6 +1436,8 @@ def build_interactive_lattice_html(lattice) -> str:
       anyonColor = state.anyonColor || null;
       anyonQubits = [...(state.anyonQubits || [])];
       anyonStarPath = [...(state.anyonStarPath || [])];
+      eMultiColors = [...(state.eMultiColors || [])];
+      eMultiPaths = JSON.parse(JSON.stringify(state.eMultiPaths || {}));
       mTrianglePath = [...(state.mTrianglePath || [])];
       mAutoCZ = (state.mAutoCZ || []).map(pair => [...pair]);
       mGuideId = state.mGuideId ?? null;
@@ -1474,7 +1462,9 @@ def build_interactive_lattice_html(lattice) -> str:
         ? (anyonKind === "s1" || anyonKind === "s2"
           ? anyonKind : ((anyonKind === "m2" || anyonKind === "f2")
             ? `${anyonKind === "f2" ? "f" : "m"}_${mPairColors.map(c => c[0]).join("")}`
-            : `${anyonKind}_${anyonColor[0]}`))
+            : ((anyonKind === "e2" || anyonKind === "e3")
+              ? `e_${eMultiColors.map(c => c[0]).join("")}`
+              : `${anyonKind}_${anyonColor[0]}`)))
         : "";
       operationLog = state.operationLog.map(event => ({
         id: event.id,
@@ -1503,6 +1493,7 @@ def build_interactive_lattice_html(lattice) -> str:
     // ---------------------------------------------------------------
     // Electric and magnetic string guidance, with open boundaries.
     // ---------------------------------------------------------------
+    function isMultiElectricGuide() { return anyonKind === "e2" || anyonKind === "e3"; }
     function isSingleMagneticGuide() { return anyonKind === "m" || anyonKind === "f"; }
     function isPairMagneticGuide() { return anyonKind === "m2" || anyonKind === "f2"; }
     function isFGuide() { return anyonKind === "f" || anyonKind === "f2"; }
@@ -1511,6 +1502,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (!anyonKind) return "anyon";
       if (isPairMagneticGuide())
         return `${anyonKind === "f2" ? "f" : "m"}_${mPairColors.map(c => c[0]).join("")}`;
+      if (isMultiElectricGuide()) return `e_${eMultiColors.map(c => c[0]).join("")}`;
       if (anyonKind === "s1" || anyonKind === "s2") return anyonKind;
       return `${anyonKind}_${anyonColor[0]}`;
     }
@@ -1518,7 +1510,7 @@ def build_interactive_lattice_html(lattice) -> str:
     function currentAnyonGate() {
       return isFGuide() ? "X + final Z" :
         (isSingleMagneticGuide() || isPairMagneticGuide()) ? "X" :
-        (anyonKind === "e" ? "Z" : "XR/RX");
+        (anyonKind === "e" || isMultiElectricGuide() ? "Z" : "XR/RX");
     }
 
     function sDirectionLabel() {
@@ -1554,6 +1546,10 @@ def build_interactive_lattice_html(lattice) -> str:
         anyonSummary.textContent = sBasePath.length < 2
           ? (sBasePath.length ? "Select direction from the highlighted neighbors" : "Up/down triangles: mirrored XR ↔ RX")
           : `${sBasePath.length} spine · ${sDirectionLabel()} · ${sGuidedX.length} X · ${sBasePath.length} R · ${sAutoCZ.length} CZ · endpoint P+ pending until Finish`;
+      } else if (isMultiElectricGuide()) {
+        anyonHint.textContent = "Build each coloured Z string by clicking highlighted qubits of that colour. Each colour has its own extendable path; previously placed gates may overlap.";
+        const lengths=eMultiColors.map(color=>`${color}: ${(eMultiPaths[color]?.qubits || []).length} Z`);
+        anyonSummary.textContent=lengths.join(' · ');
       } else if (anyonKind === "e") {
         anyonHint.textContent = "Choose highlighted qubits to extend the Z-string.";
         anyonSummary.textContent = anyonQubits.length
@@ -1566,36 +1562,74 @@ def build_interactive_lattice_html(lattice) -> str:
       }
     }
 
-    function completeEStarEnds(siteId) {
+    function completeEStarEnds(siteId, color=anyonColor) {
       const site = siteById.get(siteId);
-      if (!site || site.colorName !== anyonColor) return [];
+      if (!site || site.colorName !== color) return [];
       return eStarIncidence.get(siteId) || [];
     }
 
-    function availableEAnyonQubits() {
-      const isAvailable = (site) => (
-        site.colorName === anyonColor &&
-        !localOps.has(site.id) &&
-        !anyonQubits.includes(site.id) &&
-        completeEStarEnds(site.id).length === 2
-      );
-      const candidates = siteData.filter(isAvailable);
-      if (!anyonQubits.length) return candidates.map(s => s.id);
-      if (anyonQubits.length === 1) {
-        const starts = new Set(completeEStarEnds(anyonQubits[0]));
-        return candidates.filter(site => {
-          const ends = completeEStarEnds(site.id);
-          return ends.filter(id => starts.has(id)).length === 1;
-        }).map(s => s.id);
+    // The physical geometry is enforced independently for each colour.
+    // In particular we do NOT forbid an existing operation on the site:
+    // two identical Z operations at different positions in the chronological
+    // circuit must remain distinct, even if they eventually cancel.
+    function availableEPathQubits(color, qubits, starPath) {
+      const chosen=new Set(qubits);
+      const candidates=siteData.filter(site =>
+        site.colorName === color && !chosen.has(site.id) &&
+        completeEStarEnds(site.id,color).length===2);
+      if (!qubits.length) return candidates.map(site=>site.id);
+      if (qubits.length===1) {
+        const starts=new Set(completeEStarEnds(qubits[0],color));
+        return candidates.filter(site=>
+          completeEStarEnds(site.id,color).filter(id=>starts.has(id)).length===1
+        ).map(site=>site.id);
       }
-      const moving = anyonStarPath[anyonStarPath.length - 1];
-      const visited = new Set(anyonStarPath);
-      return candidates.filter(site => {
-        const ends = completeEStarEnds(site.id);
+      const moving=starPath[starPath.length-1];
+      const visited=new Set(starPath);
+      return candidates.filter(site=>{
+        const ends=completeEStarEnds(site.id,color);
         if (!ends.includes(moving)) return false;
-        const other = ends.find(id => id !== moving);
-        return other !== undefined && !visited.has(other);
-      }).map(s => s.id);
+        const other=ends.find(id=>id!==moving);
+        return other!==undefined && !visited.has(other);
+      }).map(site=>site.id);
+    }
+
+    function availableEAnyonQubits() {
+      return availableEPathQubits(anyonColor,anyonQubits,anyonStarPath);
+    }
+
+    function availableMultiEAnyonQubits() {
+      const result=[];
+      for(const color of eMultiColors) {
+        const path=eMultiPaths[color] || {qubits:[],starPath:[]};
+        result.push(...availableEPathQubits(color,path.qubits,path.starPath));
+      }
+      return result;
+    }
+
+    // Reuse the ordinary e-path star-dual routing, but only update the path
+    // corresponding to the clicked qubit's colour. The other constituents
+    // and every pre-existing gate remain in their original log positions.
+    function handleMultiEAnyonQubit(siteId) {
+      const color=siteById.get(siteId)?.colorName;
+      if (!eMultiColors.includes(color)) return;
+      const path=eMultiPaths[color] || {qubits:[],starPath:[]};
+      if (!availableEPathQubits(color,path.qubits,path.starPath).includes(siteId)) return;
+      const ends=completeEStarEnds(siteId,color);
+      pushHistory(`${path.qubits.length?'extending':'starting'} ${anyonName()} ${color} Z string at qubit ${siteId}`);
+      if (path.qubits.length===1) {
+        const prev=completeEStarEnds(path.qubits[0],color);
+        const shared=prev.find(id=>ends.includes(id));
+        path.starPath=[prev.find(id=>id!==shared),shared,ends.find(id=>id!==shared)];
+      } else if (path.qubits.length>=2) {
+        const moving=path.starPath[path.starPath.length-1];
+        path.starPath.push(ends.find(id=>id!==moving));
+      }
+      path.qubits.push(siteId);
+      eMultiPaths[color]=path;
+      anyonQubits.push(siteId); // union of constituents for guide highlighting
+      recordOperation("Z",[siteId],"guided-e-multi");
+      syncVisibleLocalOp(siteId);
     }
 
     function completeMTriangleEnds(siteId, color = anyonColor) {
@@ -1765,21 +1799,10 @@ def build_interactive_lattice_html(lattice) -> str:
 
       if (cz === null) return null;
 
-      // Preserve the existing rule against reusing a CZ
-      // that belongs to another circuit.
-      const own = new Set(
-        mAutoCZ.map(pair => pairKey(...pair))
-      );
-
-      const occupied = new Set(
-        czPairs
-          .filter(pair => !own.has(pairKey(...pair)))
-          .map(pair => pairKey(...pair))
-      );
-
-      if (cz.some(pair => occupied.has(pairKey(...pair)))) {
-        return null;
-      }
+      // A previously placed CZ (manual or from another anyon) is NOT an
+      // obstacle. This ribbon adds its own chronological CZ gates, even when
+      // an identical pair is already in the circuit. The physics check below
+      // applies to the new ribbon in isolation, not the accumulated circuit.
 
       // Validate the required construction using the existing
       // star-residue check.
@@ -1873,7 +1896,9 @@ def build_interactive_lattice_html(lattice) -> str:
       if (mOptionCache !== null) return mOptionCache;
       const options = new Map();
       for (const site of siteData) {
-        if (site.colorName !== anyonColor || localOps.has(site.id)) continue;
+        // Existing X/Z/R/CZ/P gates do not block a new m/f ribbon.
+        // mNewTrianglePath still prohibits revisiting this ribbon's own X path.
+        if (site.colorName !== anyonColor) continue;
         const ts = mNewTrianglePath(site.id);
         if (!ts) continue;
         const qs = [...anyonQubits,site.id];
@@ -2011,7 +2036,9 @@ def build_interactive_lattice_html(lattice) -> str:
         : [...mPairBoard.rungs.keys()];
       for (const key of candidateKeys) {
         const rung = mPairBoard.rungs.get(key);
-        if (rung.qs.some(q => localOps.has(q) || anyonQubits.includes(q))) continue;
+        // Other ribbons may use either/both qubits. Only the current
+        // composite ribbon must not revisit one of its own support sites.
+        if (rung.qs.some(q => anyonQubits.includes(q))) continue;
         const plan = compileMPairRibbon([...mPairEdges, key]);
         if (plan) {
           if (anyonKind === "f2") {
@@ -2138,18 +2165,12 @@ def build_interactive_lattice_html(lattice) -> str:
       const u=sStepVector(a[0],a[1]),v=sStepVector(b[0],b[1]);
       return Math.abs(u[0]-v[0])<1e-5 && Math.abs(u[1]-v[1])<1e-5;
     }
-    // Guided semion ribbons may overlap physical X, XR, or RX gates left by
-    // earlier s1/s2 paths.  Gate history is cumulative: the new guide adds a
-    // fresh R/X/CZ circuit, instead of replacing or toggling the old one.
-    // Z-occupied and R-only sites are not eligible for a new semion spine.
+    // Three-colour s/sbar ribbons may also cross any existing X/Z/R/CZ
+    // construction. Restrict new paths by their geometry and the current
+    // spine, not by gates that were placed by earlier anyon constructions.
+    // The projector/flux checks on Finish still reject impossible branches.
     function canPlaceSOnQubit(id) {
-      if (rCompiling) return true; // independent microscopic-R workspace
-      const localGates = operationLog.filter(ev=>
-        ev.qubits.length===1 && ev.qubits[0]===id
-      ).map(ev=>ev.type);
-      if (localGates.includes("Z")) return false;
-      if (localGates.includes("R") && !localGates.includes("X")) return false;
-      return !localOps.has(id) || localOps.get(id)==="X";
+      return siteById.has(id);
     }
 
     function availableSAnyonQubits() {
@@ -2687,6 +2708,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (!anyonKind) return [];
       if (isPairMagneticGuide()) return [...new Set([...availableMPairPlans().keys()]
         .flatMap(key => mPairBoard.rungs.get(key).qs))];
+      if (isMultiElectricGuide()) return availableMultiEAnyonQubits();
       if (anyonKind === "s1" || anyonKind === "s2") return availableSAnyonQubits();
       if (!anyonColor) return [];
       return isSingleMagneticGuide()
@@ -2696,6 +2718,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function clearAnyonGuidance() {
       anyonKind=null;anyonColor=null;anyonQubits=[];
+      eMultiColors=[];eMultiPaths={};
       anyonStarPath=[];mTrianglePath=[];mAutoCZ=[];fZQubits=[];
       sBasePath=[];sGuidedX=[];sAutoCZ=[];sGuideId=null;sCandidateCache=null;
       sInterfaceStatus = "";
@@ -2718,11 +2741,16 @@ def build_interactive_lattice_html(lattice) -> str:
       }
       const match = /^(e|m|f)_([RGB])$/.exec(value);
       const pairMatch = /^(m|f)_([RGB])([RGB])$/.exec(value);
+      const multiEMatch = /^e_([RGB]{2,3})$/.exec(value);
       const validPair = pairMatch && pairMatch[2] !== pairMatch[3];
+      const validMultiE = multiEMatch && new Set([...multiEMatch[1]]).size===multiEMatch[1].length;
       const names = {R:"Red",G:"Green",B:"Blue"};
-      anyonKind = validPair ? (pairMatch[1]==="f" ? "f2" : "m2") :
-        ((value === "s1" || value === "s2") ? value : (match ? match[1] : null));
+      anyonKind = validMultiE ? (multiEMatch[1].length===3?'e3':'e2') :
+        (validPair ? (pairMatch[1]==="f" ? "f2" : "m2") :
+          ((value === "s1" || value === "s2") ? value : (match ? match[1] : null)));
       anyonColor=match ? names[match[2]]:null;
+      eMultiColors=validMultiE ? [...multiEMatch[1]].map(c=>names[c]):[];
+      eMultiPaths=Object.fromEntries(eMultiColors.map(c=>[c,{qubits:[],starPath:[]}]));
       mPairColors=validPair ? [names[pairMatch[2]],names[pairMatch[3]]] : [];
       mPairEdges=[];mPairOptionCache=null;
       mPairGuideId=validPair ? nextMPairGuideId++ : null;
@@ -2742,7 +2770,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const options=availableAnyonQubits();
       if (isPairMagneticGuide()) {
         setStatus(options.length ? `${anyonName()}: click a gold diamond between paired qubits. Choose the shared ribbon, not two independent paths.${isFGuide() ? " The first-colour Z string is appended last." : ""}`
-          : `${anyonName()}: no complete interior paired bonds are available. Increase the lattice size or clear conflicting X/Z operations.`);
+          : `${anyonName()}: no complete interior paired bonds are available for this path. Increase the lattice size or choose another location.`);
       } else if (anyonKind==="s1" || anyonKind==="s2") {
         setStatus(options.length ? `${anyonName()}: select a highlighted start, including qubits on earlier X/XR/RX strings. Extend horizontally or diagonally; overlapping gates accumulate. XR/RX, tip X, and joint CZ dressing are automatic.`
           : `${anyonName()}: no interior straight Kagome line is available.`);
@@ -2750,6 +2778,10 @@ def build_interactive_lattice_html(lattice) -> str:
         setStatus(options.length
           ? `${anyonName()}: click a highlighted ${anyonColor.toLowerCase()} qubit to start the X-string. The app automatically builds the CZ-first circuit${isFGuide() ? ", then attaches the Z string last" : ""}.`
           : `${anyonName()}: no available start qubits with two complete triangles and stars.`);
+      } else if (isMultiElectricGuide()) {
+        setStatus(options.length
+          ? `${anyonName()}: select highlighted qubits to build independent Z paths for ${eMultiColors.join(', ')}. Existing gates and strings do not block placement. To realize a fused endpoint, route the constituent strings to the desired common region.`
+          : `${anyonName()}: no interior coloured Z-path starts are available.`);
       } else if (anyonKind==="e") {
         setStatus(options.length
           ? `${anyonName()}: click any highlighted ${anyonColor.toLowerCase()} qubit to place the starting Z. Only complete interior stars are used.`
@@ -2787,30 +2819,29 @@ def build_interactive_lattice_html(lattice) -> str:
         ? `starting ${anyonName()} at qubit ${siteId}`
         : `extending ${anyonName()} to qubit ${siteId}`);
 
-      // Replace just the current guided-m block; previous manual/e gates
-      // are untouched. A snapshot before each click makes Undo atomic.
-      const oldPairs = new Set(mAutoCZ.map(pair => pairKey(...pair)));
-      czPairs=czPairs.filter(pair=>!oldPairs.has(pairKey(...pair)));
-      operationLog=operationLog.filter(ev=>!(ev.source==="guided-m" && ev.guideId===mGuideId));
-      for (const [a,b] of plan.cz) {
-        czPairs.push([a,b]);
+      // Recompile ONLY this guide's current prefix. Never remove a CZ
+      // because its endpoints match: other guides/manual gates may have
+      // identical CZs, and those separate chronological gates must survive.
+      const affected = new Set([...anyonQubits, ...fZQubits, siteId]);
+      operationLog = operationLog.filter(ev =>
+        !(ev.source === "guided-m" && ev.guideId === mGuideId));
+      for (const [a,b] of plan.cz)
         recordOperation("CZ",[a,b],"guided-m",mGuideId);
-      }
       anyonQubits.push(siteId);
       mTrianglePath=[...plan.triangles];
       mAutoCZ=plan.cz.map(pair=>[...pair]);
-      // The X operations are logged AFTER the CZs (chronological order).
-      // Accordingly U = X_n ... X_1 CZ_k ... CZ_1 as requested.
-      for (const q of anyonQubits) {
-        localOps.set(q,"X");
+      // The X operations follow all CZs in this ribbon's gate block.
+      // U = X_n ... X_1 CZ_k ... CZ_1 (rightmost acts first).
+      for (const q of anyonQubits)
         recordOperation("X",[q],"guided-m",mGuideId);
-      }
-      // Only the f guide adds gates beyond the untouched m construction.
+      // f dressing follows the completed m backbone, not earlier circuits.
       fZQubits = isFGuide() ? [...plan.z] : [];
-      for(const q of fZQubits){
-        recordOperation("Z",[q],"guided-m",mGuideId);
-        syncVisibleLocalOp(q);
-      }
+      for (const q of fZQubits) recordOperation("Z",[q],"guided-m",mGuideId);
+      // Rebuild display mirrors from the actual chronological log. Pair-key
+      // deletion would incorrectly erase earlier matching CZ gates.
+      czPairs = operationLog.filter(ev => ev.type === "CZ")
+        .map(ev => [...ev.qubits]);
+      for (const q of affected) syncVisibleLocalOp(q);
       mOptionCache=null;
     }
 
@@ -2827,6 +2858,7 @@ def build_interactive_lattice_html(lattice) -> str:
         return;
       }
       if (isSingleMagneticGuide()) handleMAnyonQubit(siteId);
+      else if (isMultiElectricGuide()) handleMultiEAnyonQubit(siteId);
       else if (anyonKind==="s1" || anyonKind==="s2") {
         if (!handleSAnyonQubit(siteId)) return;
       } else handleEAnyonQubit(siteId);
@@ -2837,6 +2869,9 @@ def build_interactive_lattice_html(lattice) -> str:
       if (anyonKind==="s1" || anyonKind==="s2") {
         const connection=sInterfaceStatus ? ` ${sInterfaceStatus}` : "";
         setStatus(`${anyonName()} (${sDirectionLabel()}): ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} CZ. On Finish: first clear interface B_t with local X (when joined), then P+ every clean star near the start/interface and final endpoint.${connection} ${next.length} extension(s) available.`);
+      } else if (isMultiElectricGuide()) {
+        const components=eMultiColors.map(color=>`${color}: ${eMultiPaths[color].qubits.length} Z`).join(' · ');
+        setStatus(`${anyonName()} composite e paths: ${components}. All Z gates remain chronological, including overlaps with earlier operations. ${next.length} highlighted extensions available.`);
       } else if (isSingleMagneticGuide()) {
         const n=anyonQubits.length;
         const starCount= n%2===0 && n>1 ? 3:2;
@@ -3644,7 +3679,17 @@ def build_interactive_lattice_html(lattice) -> str:
       const labelY = [];
       const labelText = [];
 
+      // Display repeated CZ pairs once with a multiplicity label. Their
+      // distinct chronological entries remain untouched in operationLog.
+      const pairCounts = new Map();
       for (const [a, b] of pairs) {
+        const key = pairKey(a, b);
+        const existing = pairCounts.get(key);
+        if (existing) existing.count++;
+        else pairCounts.set(key, {a, b, count:1});
+      }
+      for (const {a, b, count} of pairCounts.values()) {
+        const label = count === 1 ? "CZ" : `CZ×${count}`;
         const sa = siteById.get(a);
         const sb = siteById.get(b);
 
@@ -3664,7 +3709,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
           labelX.push(midX);
           labelY.push(midY + 0.18);
-          labelText.push("CZ");
+          labelText.push(label);
         } else {
           const midX = 0.5 * (x0 + x1);
           const midY = 0.5 * (y0 + y1);
@@ -3695,7 +3740,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
           labelX.push(curve.xs[apexIndex]);
           labelY.push(curve.ys[apexIndex] + 0.18);
-          labelText.push("CZ");
+          labelText.push(label);
         }
       }
 
@@ -4002,44 +4047,24 @@ def build_interactive_lattice_html(lattice) -> str:
       return parts.join(", ");
     }
 
+    // Manual gate clicks always APPEND a gate to the chronological circuit.
+    // A previous same-site X cannot be toggled off: X(q), CZ(q,r), X(q)
+    // is generally not equal to CZ(q,r). Repeated Z and R gates are also
+    // retained, so all saved states and expectations use the actual order.
+    // Undo removes the most recent edit; Erase removes gates at a site.
     function handleLocalOp(siteId, newOp) {
-      const oldOp = localOps.get(siteId);
-
-      if (oldOp === newOp) {
-        pushHistory(`removing ${newOp} from qubit ${siteId}`);
-        removeLatestLocalOperation(siteId, newOp);
-        syncVisibleLocalOp(siteId);
-        render();
-        setStatus(`Removed ${newOp} from qubit ${siteId}.`);
-        return;
-      }
-
-      if (oldOp && oldOp !== newOp) {
-        pushHistory(`applying ${newOp} to qubit ${siteId}`);
-        recordOperation(newOp, [siteId]);
-        localOps.set(siteId, newOp);
-        render();
-        setStatus(`Applied ${newOp} to qubit ${siteId}.`);
-        return;
-      }
-
       pushHistory(`applying ${newOp} to qubit ${siteId}`);
       recordOperation(newOp, [siteId]);
-      localOps.set(siteId, newOp);
+      localOps.set(siteId, newOp); // latest visible local gate, not the circuit
       render();
       setStatus(`Applied ${newOp} to qubit ${siteId}.`);
     }
 
     function handleR(siteId) {
-      const rEntries=operationLog.filter(ev=>ev.type==="R" && ev.qubits.length===1 && ev.qubits[0]===siteId);
-      pushHistory(`${rEntries.length ? "removing" : "applying"} R on qubit ${siteId}`);
-      if (rEntries.length) {
-        operationLog=operationLog.filter(ev=>!(ev.type==="R" && ev.qubits.length===1 && ev.qubits[0]===siteId));
-      } else {
-        recordOperation("R",[siteId]);
-      }
+      pushHistory(`applying R on qubit ${siteId}`);
+      recordOperation("R", [siteId]);
       render();
-      setStatus(`R on qubit ${siteId}: ${rEntries.length ? "removed" : "applied"}.  R = exp(+iπZ/4).`);
+      setStatus(`Applied R to qubit ${siteId}. R = exp(+iπZ/4).`);
     }
 
     function handleCZ(siteId) {
@@ -4062,16 +4087,8 @@ def build_interactive_lattice_html(lattice) -> str:
       const a = Math.min(pendingCZ, siteId);
       const b = Math.max(pendingCZ, siteId);
 
-      if (hasCZPair(a, b)) {
-        pushHistory(`removing CZ between qubits ${a} and ${b}`);
-        czPairs = czPairs.filter(([u, v]) => pairKey(u, v) !== pairKey(a, b));
-        removeCZOperation(a, b);
-        pendingCZ = null;
-        render();
-        setStatus(`Removed CZ between qubits ${a} and ${b}.`);
-        return;
-      }
-
+      // A second CZ is another gate, even if the same pair was used earlier.
+      // In particular CZ(a,b), X(a), CZ(a,b) must keep both CZ operations.
       pushHistory(`applying CZ to qubits ${a} and ${b}`);
       czPairs.push([a, b]);
       recordOperation("CZ", [a, b]);
@@ -4203,6 +4220,7 @@ def build_interactive_lattice_html(lattice) -> str:
       nextOperationId = 1;
       anyonQubits = [];
       anyonStarPath = [];
+      eMultiPaths=Object.fromEntries(eMultiColors.map(c=>[c,{qubits:[],starPath:[]}]));
       mTrianglePath = [];
       mAutoCZ = [];
       mOptionCache = null;
@@ -4426,15 +4444,20 @@ def build_interactive_lattice_html(lattice) -> str:
     function validateDesignedOperator(ev) {
       if (!ev || typeof ev !== 'object' || Array.isArray(ev)) throw Error('Invalid proposed operator.');
       const kind=ev.type, qubits=ev.qubits;
-      if (!['X','Y','Z','R','CZ','P','A','B','I','PLUS','MINUS','SCALAR','DIVIDE','LPAREN','RPAREN'].includes(kind) || !Array.isArray(qubits))
+      if (!['X','Y','Z','R','CZ','P','A','B','I','PLUS','MINUS','SCALAR','DIVIDE','LPAREN','RPAREN','REF'].includes(kind) || !Array.isArray(qubits))
         throw Error('Unknown proposed operator type.');
       const arity=kind==='CZ'?2:(['X','Y','Z','R'].includes(kind)?1:0);
       if (qubits.length!==arity || qubits.some(q=>!Number.isInteger(q)||!siteById.has(q)))
         throw Error('Invalid operator qubit IDs.');
       const result={type:kind,qubits:[...qubits]};
+      if (kind==='REF') {
+        if (typeof ev.operatorId !== 'string' || !ev.operatorId.trim() || ev.operatorId.length>256)
+          throw Error('Defined-operator reference requires a valid saved operator ID.');
+        result.operatorId=ev.operatorId;
+      }
       if (kind==='SCALAR'||kind==='DIVIDE') {
         result.value=canonicalOperatorScalar(ev.value);
-        if(kind==='DIVIDE'&&Number(result.value)===0) throw Error('Division by zero is not allowed.');
+        if(kind==='DIVIDE'&&operatorScalarIsZero(result.value)) throw Error('Division by zero is not allowed.');
       }
       if (kind==='CZ' && qubits[0]===qubits[1]) throw Error('CZ requires two distinct qubits.');
       if (kind==='P' || kind==='A') {
@@ -4475,6 +4498,40 @@ def build_interactive_lattice_html(lattice) -> str:
         savedAt:typeof rec.savedAt==='string'?rec.savedAt:new Date().toISOString(),
         order:'expression',expressionVersion:1,operators};
     }
+    // References use stable IDs, not names. Validate the WHOLE library before
+    // saving/importing so missing references and cycles never become permanent.
+    function validateOperatorLibraryLinks(library) {
+      const records=new Map();
+      for(const rec of library) {
+        if(typeof rec.id!=='string' || !rec.id || records.has(rec.id))
+          throw Error('Saved operator IDs must be unique and nonempty.');
+        records.set(rec.id,rec);
+      }
+      const done=new Set(),visiting=new Set();
+      function visit(id,trail=[]) {
+        const rec=records.get(id);
+        if(!rec)throw Error(`Undefined saved operator: ${id}. Import its definition before using it.`);
+        if(visiting.has(id))throw Error('Circular operator definition: '+[...trail,rec.name].join(' → '));
+        if(done.has(id))return;
+        if(trail.length>=64)throw Error('Defined operators may nest at most 64 levels.');
+        visiting.add(id);
+        for(const token of rec.operators)if(token.type==='REF')visit(token.operatorId,[...trail,rec.name]);
+        visiting.delete(id);done.add(id);
+      }
+      for(const id of records.keys())visit(id);
+      return records;
+    }
+    function definedOperatorName(id) {
+      return savedOperators.find(rec=>rec.id===id)?.name || `missing operator ${id}`;
+    }
+    function definedOperatorTextTeX(name) {
+      // Names are data, never raw LaTeX commands.
+      return name.replace(/[\\{}$%&#_^~]/g,c=>({
+        '\\':'\\textbackslash{}','{':'\\{','}':'\\}',
+        '$':'\\$','%':'\\%','&':'\\&','#':'\\#',
+        '_':'\\_','^':'\\textasciicircum{}','~':'\\textasciitilde{}'
+      }[c]||c));
+    }
     function uniqueImportedOperatorName(name) {
       const base=name.slice(0,85);let result=base,n=2;
       while(savedOperators.some(rec=>rec.name.toLocaleLowerCase()===result.toLocaleLowerCase()))
@@ -4483,6 +4540,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function formatDesignedOperator(ev) {
       if(ev.type==='I') return 'I';
+      if(ev.type==='REF') return `O_{${definedOperatorName(ev.operatorId)}}`;
       if(ev.type==='SCALAR') return ev.value;
       if(ev.type==='DIVIDE') return '/ '+ev.value;
       const punctuation={PLUS:'+',MINUS:'−',LPAREN:'(',RPAREN:')'};
@@ -4498,6 +4556,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function designedOperatorTeX(ev) {
       if(ev.type==='I') return 'I';
+      if(ev.type==='REF') return `O_{\\text{${definedOperatorTextTeX(definedOperatorName(ev.operatorId))}}}`;
       if(ev.type==='SCALAR') return operatorScalarTeX(ev.value);
       if(ev.type==='DIVIDE') return '/ '+operatorScalarTeX(ev.value);
       const punctuation={PLUS:'+',MINUS:'-',LPAREN:'(',RPAREN:')'};
@@ -4511,20 +4570,21 @@ def build_interactive_lattice_html(lattice) -> str:
     // Expression tokens are written LEFT TO RIGHT.  This is a mathematical
     // expression, not a chronological preparation circuit.  No token acts on
     // a saved state; keep this subsystem separate from RSymbolicEngine.
-    function canonicalOperatorScalar(value) {
+    // Scalar fields are stored as canonical strings so old JSON remains valid.
+    // Complex numbers use exact decimal real/imaginary components; never eval.
+    function canonicalRealOperatorScalar(value) {
       if (typeof value !== 'string' && typeof value !== 'number')
-        throw Error('Enter a real number, for example 3, -0.5 or 1e-3.');
+        throw Error('Enter a number, such as 3, 4i or 5+6i.');
       let text=String(value).trim().replace(/\u2212/g,'-');
       if (!text || text.length>40 || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text))
-        throw Error('Enter a real number, for example 3, -0.5 or 1e-3.');
+        throw Error('Enter a number, such as 3, 4i or 5+6i.');
       const number=Number(text);
-      if (!Number.isFinite(number)) throw Error('The scalar must be finite.');
+      if (!Number.isFinite(number)) throw Error('Each scalar component must be finite.');
       const mantissa=text.split(/[eE]/)[0];
       if (number===0 && /[1-9]/.test(mantissa))
-        throw Error('This scalar is too small to represent. Use a larger magnitude.');
+        throw Error('A scalar component is too small to represent. Use a larger magnitude.');
       if (number===0) return '0';
-      // Retain the decimal digits supplied by the user rather than rounding
-      // them through Number.toString(). Never evaluate user-entered code.
+      // Preserve entered decimal digits; don't round through Number.toString().
       text=text.replace(/^\+/,'').replace(/^(-?)\./,(_,sign)=>sign+'0.').replace('E','e');
       let [m,e]=text.split('e');
       if (m.endsWith('.')) m=m.slice(0,-1);
@@ -4532,8 +4592,41 @@ def build_interactive_lattice_html(lattice) -> str:
       if (e!==undefined) e=String(Number(e));
       return m+(e!==undefined?'e'+e:'');
     }
+    function operatorScalarComponents(value) {
+      if (typeof value !== 'string' && typeof value !== 'number')
+        throw Error('Enter a scalar such as 3, 4i, 5+6i or 1e-3.');
+      // Allow spaces around +/- and the imaginary unit, but not code/JS.
+      const text=String(value).trim().replace(/\u2212/g,'-').replace(/\s+/g,'');
+      if (!text || text.length>90)
+        throw Error('Enter a scalar such as 3, 4i, 5+6i or 1e-3.');
+      const num='(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?';
+      const mixed=new RegExp(`^([+-]?${num})([+-])(${num})?i$`,'i').exec(text);
+      const pureImag=new RegExp(`^([+-]?)(${num})?i$`,'i').exec(text);
+      let real,imag;
+      if (mixed) {
+        real=canonicalRealOperatorScalar(mixed[1]);
+        imag=canonicalRealOperatorScalar(mixed[2]+(mixed[3]||'1'));
+      } else if(pureImag) {
+        real='0';imag=canonicalRealOperatorScalar(pureImag[1]+(pureImag[2]||'1'));
+      } else if(!/[iI]/.test(text)) {
+        real=canonicalRealOperatorScalar(text);imag='0';
+      } else throw Error('Use a scalar such as 4i, 5+6i, -i, or 1e-3-2i.');
+      let canonical;
+      if (imag==='0') canonical=real;
+      else if (real==='0') canonical=(imag==='1'?'':imag==='-1'?'-':imag)+'i';
+      else {
+        const negative=imag.startsWith('-'),absolute=negative?imag.slice(1):imag;
+        canonical=real+(negative?'-':'+')+(absolute==='1'?'':absolute)+'i';
+      }
+      return {real,imag,canonical};
+    }
+    function canonicalOperatorScalar(value) {return operatorScalarComponents(value).canonical;}
+    function operatorScalarIsZero(value) {
+      const parts=operatorScalarComponents(value);
+      return parts.real==='0' && parts.imag==='0';
+    }
     function operatorTokenIsFactor(type) {
-      return ['X','Y','Z','R','CZ','P','A','B','I','SCALAR','LPAREN'].includes(type);
+      return ['X','Y','Z','R','CZ','P','A','B','I','REF','SCALAR','LPAREN'].includes(type);
     }
     function inspectOperatorExpression(tokens) {
       if (!Array.isArray(tokens) || tokens.length>2000)
@@ -4555,7 +4648,7 @@ def build_interactive_lattice_html(lattice) -> str:
           expectFactor=true;
         } else if (type==='DIVIDE') {
           if (expectFactor) return {valid:false,complete:false,message:'Add an operator, scalar, or closed bracket before dividing.'};
-          if (Number(token.value)===0) return {valid:false,complete:false,message:'Division by zero is not allowed.'};
+          if (operatorScalarIsZero(token.value)) return {valid:false,complete:false,message:'Division by zero is not allowed.'};
         } else if (operatorTokenIsFactor(type)) {
           expectFactor=false;
         } else return {valid:false,complete:false,message:'Unknown expression token.'};
@@ -4615,9 +4708,18 @@ def build_interactive_lattice_html(lattice) -> str:
       if(pos!==tokens.length) throw Error('Unexpected closing bracket or incomplete expression.');
       return ast;
     }
-    function operatorScalarTeX(value) {
+    function operatorRealScalarTeX(value) {
       const [mantissa,exponent]=value.split('e');
       return exponent===undefined?mantissa:`${mantissa}\\times 10^{${exponent}}`;
+    }
+    function operatorScalarTeX(value) {
+      const {real,imag}=operatorScalarComponents(value);
+      if(imag==='0')return operatorRealScalarTeX(real);
+      const negative=imag.startsWith('-'),magnitude=negative?imag.slice(1):imag;
+      const coefficient=magnitude==='1'?'':operatorRealScalarTeX(magnitude);
+      const imaginary=coefficient+'i';
+      if(real==='0')return (negative?'-':'')+imaginary;
+      return `\\left(${operatorRealScalarTeX(real)}${negative?'-':'+'}${imaginary}\\right)`;
     }
     function operatorExpressionTeX(ast) {
       if(ast.kind==='atom') return designedOperatorTeX(ast.event);
@@ -4633,14 +4735,14 @@ def build_interactive_lattice_html(lattice) -> str:
       }
       if(ast.kind==='product') return ast.factors.map((f,i)=>{
         let text=operatorExpressionTeX(f);
-        if(f.kind==='scalar'&&(f.value.startsWith('-')||f.value.includes('e')))
+        if(f.kind==='scalar'&&(f.value.startsWith('-')||f.value.includes('e'))&&!text.startsWith('\\left('))
           text=`\\left(${text}\\right)`;
         return (i?(f.kind==='scalar'?'\\cdot ':'\\, '):'')+text;
       }).join('');
       throw Error('Unknown expression node.');
     }
     function appendOperatorExpressionToken(ev) {
-      if (!operatorCanvasReady()) return false;
+      if (activeWorkspaceTab!=='calculation') return false;
       if (operatorPendingCZ!==null) {
         showOperatorDesignerMessage('Finish or cancel the pending CZ before adding expression symbols.');return false;
       }
@@ -4654,11 +4756,11 @@ def build_interactive_lattice_html(lattice) -> str:
       if(!check.valid) {showOperatorDesignerMessage(check.message);return false;}
       operatorDraft=next;
       // Algebra symbols are one-shot entries, not placement modes.
-      if (['I','PLUS','MINUS','LPAREN','RPAREN','SCALAR','DIVIDE'].includes(token.type)) operatorDesignMode=null;
+      if (['I','PLUS','MINUS','LPAREN','RPAREN','SCALAR','DIVIDE','REF'].includes(token.type)) operatorDesignMode=null;
       renderSavedCalculation();return true;
     }
     function chooseExpressionSymbol(symbol) {
-      if(!operatorCanvasReady()) return;
+      if(activeWorkspaceTab!=='calculation') return;
       if(operatorPendingCZ!==null) {
         showOperatorDesignerMessage('Finish or cancel the pending CZ before adding expression symbols.');return;
       }
@@ -4669,7 +4771,7 @@ def build_interactive_lattice_html(lattice) -> str:
         }
         operatorScalarAction=symbol;
         operatorScalarTitle.textContent=symbol==='TIMES'?'Multiply by a scalar':'Divide by a scalar';
-        operatorScalarInput.value='';operatorScalarInput.placeholder=symbol==='TIMES'?'e.g. 3':'e.g. 2';
+        operatorScalarInput.value='';operatorScalarInput.placeholder=symbol==='TIMES'?'e.g. 4i or 5+6i':'e.g. 2 or 5+6i';
         operatorScalarError.textContent='';
         operatorScalarDialog.showModal();operatorScalarInput.focus();
         return;
@@ -4682,7 +4784,7 @@ def build_interactive_lattice_html(lattice) -> str:
       let value;
       try {
         value=canonicalOperatorScalar(operatorScalarInput.value);
-        if(operatorScalarAction==='DIVIDE'&&Number(value)===0) throw Error('Division by zero is not allowed.');
+        if(operatorScalarAction==='DIVIDE'&&operatorScalarIsZero(value)) throw Error('Division by zero is not allowed.');
       } catch(error) {operatorScalarError.textContent=error.message;operatorScalarInput.focus();return;}
       const token={type:operatorScalarAction==='TIMES'?'SCALAR':'DIVIDE',qubits:[],value};
       if(appendOperatorExpressionToken(token)) operatorScalarDialog.close();
@@ -4703,15 +4805,33 @@ def build_interactive_lattice_html(lattice) -> str:
       function index(prefix,id) {
         const row=element('mrow');row.append(element('mi',prefix),element('mn',id));return row;
       }
-      function scalar(value) {
+      function realScalar(value) {
         const row=element('mrow');
         let [mantissa,exponent]=value.split('e');
         if(mantissa.startsWith('-')) {row.append(element('mo','−'));mantissa=mantissa.slice(1);}
         row.append(element('mn',mantissa));
         if(exponent!==undefined) {
-          const power=element('msup');power.append(element('mn','10'),scalar(exponent));
+          const power=element('msup');power.append(element('mn','10'),realScalar(exponent));
           row.append(element('mo','×'),power);
         }
+        return row;
+      }
+      function scalar(value) {
+        const {real,imag}=operatorScalarComponents(value);
+        if(imag==='0')return realScalar(real);
+        const negative=imag.startsWith('-'),magnitude=negative?imag.slice(1):imag;
+        const imaginary=element('mrow');
+        if(magnitude!=='1') imaginary.append(realScalar(magnitude));
+        imaginary.append(element('mi','i'));
+        const row=element('mrow');
+        if(real!=='0') {
+          row.append(realScalar(real),element('mo',negative?'−':'+'),imaginary);
+          const grouped=element('mrow');
+          grouped.append(element('mo','(',{stretchy:'true'}),row,element('mo',')',{stretchy:'true'}));
+          return grouped;
+        }
+        if(negative)row.append(element('mo','−'));
+        row.append(imaginary);
         return row;
       }
       function bracket(child) {
@@ -4719,6 +4839,9 @@ def build_interactive_lattice_html(lattice) -> str:
       }
       function factor(ev) {
         if(ev.type==='I') return element('mi','I',{mathvariant:'normal'});
+        if(ev.type==='REF') {
+          const node=element('msub');node.append(element('mi','O'),element('mtext',definedOperatorName(ev.operatorId)));return node;
+        }
         if(ev.type==='SCALAR') return scalar(ev.value);
         if(ev.type==='DIVIDE') {
           const row=element('mrow');row.append(element('mo','/'),scalar(ev.value));return row;
@@ -4792,7 +4915,8 @@ def build_interactive_lattice_html(lattice) -> str:
         btn.disabled=!ready || (['A','P_PLUS','P_MINUS'].includes(mode)&&!starData.length) || (mode==='B'&&!triangleData.length);
       }
       const expressionCheck=inspectOperatorExpression(operatorDraft);
-      for(const btn of designerExpressionButtons) btn.disabled=!ready || operatorPendingCZ!==null;
+      for(const btn of designerExpressionButtons) btn.disabled=operatorPendingCZ!==null;
+      definedOperatorsSelect.disabled=!savedOperators.length || operatorPendingCZ!==null;
       saveOperatorsBtn.disabled=!expressionCheck.valid || !expressionCheck.complete || operatorPendingCZ!==null;
       saveOperatorsBtn.title=operatorPendingCZ!==null?'Finish or cancel the pending CZ first.':expressionCheck.complete?'Save this mathematical expression.':expressionCheck.message;
       operatorUndoBtn.disabled=!operatorDraft.length && operatorPendingCZ===null;
@@ -4801,6 +4925,16 @@ def build_interactive_lattice_html(lattice) -> str:
       renderDesignedOperatorEquation();
     }
     function refreshSavedOperators() {
+      definedOperatorsSelect.replaceChildren();
+      const definedPlaceholder=document.createElement('option');
+      definedPlaceholder.value='';definedPlaceholder.textContent='Insert saved operator…';
+      definedOperatorsSelect.appendChild(definedPlaceholder);
+      for(const rec of savedOperators) {
+        const option=document.createElement('option');
+        option.value=rec.id;option.textContent=`O₍${rec.name}₎`;
+        definedOperatorsSelect.appendChild(option);
+      }
+      definedOperatorsSelect.value='';
       savedOperatorsSelect.textContent='';
       const empty=document.createElement('option');empty.value='';empty.textContent='New combination…';
       savedOperatorsSelect.appendChild(empty);
@@ -4814,6 +4948,15 @@ def build_interactive_lattice_html(lattice) -> str:
       document.getElementById('calculation-export-btn').disabled=exportStatesBtn.disabled;
       updateOperatorDesignerUI();
       refreshIPOperatorDropdown();
+    }
+    function insertDefinedOperator() {
+      const id=definedOperatorsSelect.value;
+      definedOperatorsSelect.value=''; // allow the same definition to be inserted repeatedly
+      if(!id)return;
+      if(!savedOperators.some(rec=>rec.id===id)) {
+        showOperatorDesignerMessage('The selected defined operator no longer exists.');return;
+      }
+      appendOperatorExpressionToken({type:'REF',qubits:[],operatorId:id});
     }
     function chooseOperatorMode(mode) {
       if (!operatorCanvasReady()) return;
@@ -4891,6 +5034,10 @@ def build_interactive_lattice_html(lattice) -> str:
         operatorNameInput.focus();showOperatorDesignerMessage('That operator name is already saved. Load it to edit, or use a different name.');return false;
       }
       const rec=validateOperatorRecord({id:overwrite?editing.id:newOperatorId(),name,savedAt:new Date().toISOString(),order:'expression',expressionVersion:1,operators:operatorDraft});
+      try {
+        const updated=overwrite?savedOperators.map(old=>old.id===rec.id?rec:old):[...savedOperators,rec];
+        validateOperatorLibraryLinks(updated);
+      } catch(error) {showOperatorDesignerMessage(error.message);return false;}
       if (overwrite) savedOperators[savedOperators.indexOf(editing)]=rec;
       else savedOperators.push(rec);
       operatorEditingId=rec.id;operatorNameInput.value=rec.name;
@@ -5021,6 +5168,7 @@ def build_interactive_lattice_html(lattice) -> str:
     operatorClearBtn.addEventListener('click',clearOperatorDraft);
     saveOperatorsBtn.addEventListener('click',saveDesignedOperators);
     savedOperatorsSelect.addEventListener('change',loadDesignedOperators);
+    definedOperatorsSelect.addEventListener('change',insertDefinedOperator);
     operatorNameInput.addEventListener('input',updateOperatorDesignerUI);
     operatorNameInput.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();saveDesignedOperators();}});
 
@@ -5156,15 +5304,31 @@ def build_interactive_lattice_html(lattice) -> str:
         if (incomingOperators.length && JSON.stringify(obj.lattice) !== latticeDescriptorText)
           throw Error('Operator combinations belong to a different lattice.');
         const validatedOperators = incomingOperators.map(validateOperatorRecord);
+        // Two-pass import: allocate fresh IDs, then rewrite intra-file
+        // references. This protects existing definitions when IDs collide.
+        const importedIds=new Map();
+        for(const rec of validatedOperators) {
+          if(importedIds.has(rec.id))throw Error('Duplicate operator ID in imported JSON: '+rec.id);
+          importedIds.set(rec.id,newOperatorId());
+        }
+        const occupiedNames=new Set(savedOperators.map(r=>r.name.toLocaleLowerCase()));
+        for(const rec of validatedOperators) {
+          const oldId=rec.id;rec.id=importedIds.get(oldId);
+          let unique=rec.name,counter=2,base=rec.name.slice(0,85);
+          while(occupiedNames.has(unique.toLocaleLowerCase()))unique=`${base} (import ${counter++})`;
+          rec.name=unique;occupiedNames.add(unique.toLocaleLowerCase());
+          for(const ev of rec.operators)if(ev.type==='REF') {
+            const translated=importedIds.get(ev.operatorId);
+            if(!translated)throw Error(`Imported operator “${rec.name}” refers to missing ID ${ev.operatorId}. Export the complete operator library.`);
+            ev.operatorId=translated;
+          }
+        }
+        validateOperatorLibraryLinks([...savedOperators,...validatedOperators]);
         let selected=null;
         for(const rec of validated){
           rec.name=uniqueImportedName(rec.name);rec.id=newSavedId();savedStates.push(rec);selected=rec.id;
         }
-        for (const rec of validatedOperators) {
-          rec.id = newOperatorId();
-          rec.name = uniqueImportedOperatorName(rec.name);
-          savedOperators.push(rec);
-        }
+        for (const rec of validatedOperators) savedOperators.push(rec);
         selectedSavedId=selected||selectedSavedId;
         persistSavedLibrary();updateSavedStateDropdown(selectedSavedId);
         const message=`Imported ${validated.length} state${validated.length===1?'':'s'} and ${validatedOperators.length} operator combination${validatedOperators.length===1?'':'s'}. Select them in Calculation.`;
@@ -5199,7 +5363,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function ipCurrentOperatorSignature() {
       const rec=savedOperators.find(r=>r.id===ipOperatorSelect.value);
-      return rec?JSON.stringify([rec.id,rec.name,rec.order,rec.operators]):'I';
+      return rec?JSON.stringify([rec.id,savedOperators.map(r=>[r.id,r.name,r.order,r.operators])]):'I';
     }
     function setIPCalculationButtons(disabled, busyMode=null) {
       ipCalculateBtn.disabled=disabled;
@@ -5410,7 +5574,7 @@ def build_interactive_lattice_html(lattice) -> str:
     // Saved-expression matrix elements. The existing RSymbolicEngine stays
     // unchanged. We expand SUMS of operator words, never physical amplitudes
     // or projector branches. Each word uses the same exact quadratic engine.
-    // Scalars are exact decimal rationals; results lie in Q(sqrt(2), i).
+    // Scalars are exact Gaussian rationals; results lie in Q(sqrt(2), i).
     // ====================================================================
     function ipRational(n, d=1n) {
       if (d===0n) throw Error('Division by zero in the saved operator.');
@@ -5426,8 +5590,34 @@ def build_interactive_lattice_html(lattice) -> str:
     function ipRatAdd(a,b) {return ipRational(a.n*b.d+b.n*a.d,a.d*b.d);}
     function ipRatMultiply(a,b) {return ipRational(a.n*b.n,a.d*b.d);}
     function ipRatNegate(a) {return {n:-a.n,d:a.d};}
+    function ipCRational(re=ipRational(0n),im=ipRational(0n)) {return {re,im};}
+    function ipCRZero(a) {return !a.re.n && !a.im.n;}
+    function ipCRAdd(a,b) {return ipCRational(ipRatAdd(a.re,b.re),ipRatAdd(a.im,b.im));}
+    function ipCRNegate(a) {return ipCRational(ipRatNegate(a.re),ipRatNegate(a.im));}
+    function ipCRMultiply(a,b) {
+      return ipCRational(
+        ipRatAdd(ipRatMultiply(a.re,b.re),ipRatNegate(ipRatMultiply(a.im,b.im))),
+        ipRatAdd(ipRatMultiply(a.re,b.im),ipRatMultiply(a.im,b.re)));
+    }
+    function ipCRInverse(a) {
+      const d=ipRatAdd(ipRatMultiply(a.re,a.re),ipRatMultiply(a.im,a.im));
+      if(!d.n) throw Error('Division by zero is not allowed.');
+      const inverse=ipRational(d.d,d.n);
+      return ipCRational(ipRatMultiply(a.re,inverse),ipRatNegate(ipRatMultiply(a.im,inverse)));
+    }
+    function ipCRScalar(value) {
+      const {real,imag}=operatorScalarComponents(value);
+      return ipCRational(ipRatScalar(real),ipRatScalar(imag));
+    }
+    function ipCRText(a) {
+      const real=ipRatText(a.re),imag=ipRatText(a.im);
+      if(!a.im.n)return real;
+      if(!a.re.n)return imag==='1'?'i':imag==='-1'?'-i':imag+'i';
+      const negative=a.im.n<0n,abs={n:negative?-a.im.n:a.im.n,d:a.im.d};
+      return `${real} ${negative?'−':'+'} ${abs.n===abs.d?'':ipRatText(abs)}i`;
+    }
     function ipRatScalar(value) {
-      const text=canonicalOperatorScalar(value);
+      const text=canonicalRealOperatorScalar(value);
       let [mantissa,exponent='0']=text.split('e');
       const negative=mantissa.startsWith('-');
       if (negative) mantissa=mantissa.slice(1);
@@ -5452,19 +5642,17 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function ipExactSumZero() {return Array.from({length:4},()=>ipRational(0n));}
     function ipAddExactTerm(sum, coefficient, exact) {
-      if (!coefficient.n || exact.zero) return;
+      if (ipCRZero(coefficient) || exact.zero) return;
       const h=Math.round(2*exact.power),phase=rSymMod8(exact.phase8);
       if (!Number.isSafeInteger(h) || Math.abs(h-2*exact.power)>1e-8 || Math.abs(h)>131000)
         throw Error('Unsupported exact power in the symbolic result.');
       const odd=phase%2,exponent=h-odd,power=Math.floor(exponent/2);
       const root=exponent-2*power; // 0: rational; 1: sqrt(2) coefficient
       const dyadic=power>=0?ipRational(1n<<BigInt(power)):ipRational(1n,1n<<BigInt(-power));
-      const value=ipRatMultiply(coefficient,dyadic);
       const signs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]][phase];
-      for(let part=0;part<2;part++) if(signs[part]) {
-        const index=2*part+root;
-        sum[index]=ipRatAdd(sum[index],signs[part]<0?ipRatNegate(value):value);
-      }
+      const rotated=ipCRMultiply(coefficient,ipCRational(ipRational(BigInt(signs[0])),ipRational(BigInt(signs[1]))));
+      sum[root]=ipRatAdd(sum[root],ipRatMultiply(rotated.re,dyadic));
+      sum[2+root]=ipRatAdd(sum[2+root],ipRatMultiply(rotated.im,dyadic));
     }
     function ipRealExactText(a,b) {
       const parts=[];
@@ -5486,40 +5674,53 @@ def build_interactive_lattice_html(lattice) -> str:
         value:{re:ipRatNumber(sum[0])+Math.SQRT2*ipRatNumber(sum[1]),
           im:ipRatNumber(sum[2])+Math.SQRT2*ipRatNumber(sum[3])}};
     }
-    function ipCompileOperatorExpression(ast, maxTerms=256) {
+    function ipCompileOperatorExpression(ast, maxTerms=256, library=savedOperators) {
+      const references=validateOperatorLibraryLinks(library);
+      const parsed=new Map();
       let products=0;
-      const one=()=>ipRational(1n);
-      const singleton=(coefficient,factors=[])=>new Map(coefficient.n?[[JSON.stringify(factors),{coefficient,factors}]]:[]);
+      const one=()=>ipCRational(ipRational(1n));
+      const singleton=(coefficient,factors=[])=>new Map(!ipCRZero(coefficient)?[[JSON.stringify(factors),{coefficient,factors}]]:[]);
       function add(out,term,negative=false) {
-        const key=JSON.stringify(term.factors),coefficient=negative?ipRatNegate(term.coefficient):term.coefficient;
-        const combined=out.has(key)?ipRatAdd(out.get(key).coefficient,coefficient):coefficient;
-        if(combined.n)out.set(key,{coefficient:combined,factors:term.factors});else out.delete(key);
+        const key=JSON.stringify(term.factors),coefficient=negative?ipCRNegate(term.coefficient):term.coefficient;
+        const combined=out.has(key)?ipCRAdd(out.get(key).coefficient,coefficient):coefficient;
+        if(!ipCRZero(combined))out.set(key,{coefficient:combined,factors:term.factors});else out.delete(key);
         if(out.size>maxTerms)throw Error(`This expression expands beyond ${maxTerms} distinct ordered terms. Split it into smaller saved operators; no partial result is returned.`);
       }
-      function compile(node) {
-        if(node.kind==='atom')return singleton(one(),node.event.type==='I'?[]:[node.event]);
-        if(node.kind==='scalar')return singleton(ipRatScalar(node.value));
-        if(node.kind==='group')return compile(node.child);
+      function compile(node,trail=[]) {
+        if(node.kind==='atom') {
+          if(node.event.type==='REF') {
+            const id=node.event.operatorId,record=references.get(id);
+            if(!record)throw Error('Missing defined operator: '+id);
+            if(trail.includes(id))throw Error('Circular operator reference: '+record.name);
+            if(trail.length>=64)throw Error('Operator references are nested too deeply.');
+            let nested=parsed.get(id);
+            if(!nested){nested=parseOperatorExpression(validateOperatorRecord(record).operators);parsed.set(id,nested);}
+            return compile(nested,[...trail,id]);
+          }
+          return singleton(one(),node.event.type==='I'?[]:[node.event]);
+        }
+        if(node.kind==='scalar')return singleton(ipCRScalar(node.value));
+        if(node.kind==='group')return compile(node.child,trail);
         if(node.kind==='signed'||node.kind==='divide') {
-          const out=compile(node.kind==='signed'?node.child:node.numerator);
+          const out=compile(node.kind==='signed'?node.child:node.numerator,trail);
           let factor=one();
-          if(node.kind==='signed') {if(node.signs.filter(s=>s==='-').length%2)factor=ipRational(-1n);}
-          else {const denominator=ipRatScalar(node.value);factor=ipRational(denominator.d,denominator.n);}
-          for(const term of out.values())term.coefficient=ipRatMultiply(term.coefficient,factor);
+          if(node.kind==='signed') {if(node.signs.filter(s=>s==='-').length%2)factor=ipCRational(ipRational(-1n));}
+          else factor=ipCRInverse(ipCRScalar(node.value));
+          for(const term of out.values())term.coefficient=ipCRMultiply(term.coefficient,factor);
           return out;
         }
         if(node.kind==='sum') {
           const out=new Map();
-          node.terms.forEach((child,i)=>{for(const term of compile(child).values())add(out,term,i>0&&node.signs[i-1]==='-');});
+          node.terms.forEach((child,i)=>{for(const term of compile(child,trail).values())add(out,term,i>0&&node.signs[i-1]==='-');});
           return out;
         }
         if(node.kind==='product') {
           let out=singleton(one());
           for(const child of node.factors) {
-            const right=compile(child),next=new Map();
+            const right=compile(child,trail),next=new Map();
             for(const leftTerm of out.values())for(const rightTerm of right.values()) {
               if(++products>100000)throw Error('Operator expansion is too large. Split the expression into smaller saved operators.');
-              add(next,{coefficient:ipRatMultiply(leftTerm.coefficient,rightTerm.coefficient),
+              add(next,{coefficient:ipCRMultiply(leftTerm.coefficient,rightTerm.coefficient),
                 factors:[...leftTerm.factors,...rightTerm.factors]});
             }
             out=next;
@@ -5551,18 +5752,18 @@ def build_interactive_lattice_html(lattice) -> str:
         for(const q of triangle.qubits)engine.gate(state,{type:'Z',qubits:[q]});
       } else if(ev.type!=='I') engine.gate(state,{...ev,qubits:[...ev.qubits]});
     }
-    function* ipMatrixElementSteps(engine,events1,events2,operatorRecord=null) {
+    function* ipMatrixElementSteps(engine,events1,events2,operatorRecord=null,operatorLibrary=savedOperators) {
       // Default I retains the original independent residual certificate.
       if(operatorRecord===null) {
         const report=computeUnnormalizedIP(engine,events1,events2),sum=ipExactSumZero();
-        ipAddExactTerm(sum,ipRational(1n),report.exact);
+        ipAddExactTerm(sum,ipCRational(ipRational(1n)),report.exact);
         const exact=ipExactSumResult(sum);
         return {...report,identityReport:report,operatorName:'I',operatorTeX:'I',operatorTokens:[{type:'I',qubits:[]}],
           exactSum:exact,value:exact.value,termCount:1,terms:[{coefficient:'1',word:'I',exact:report.exact}],
           method:'Identity operator: original unnormalized inner product'};
       }
       const rec=validateOperatorRecord(operatorRecord),ast=parseOperatorExpression(rec.operators);
-      const terms=ipCompileOperatorExpression(ast);
+      const terms=ipCompileOperatorExpression(ast,256,operatorLibrary);
       const ketEvents=ipCircuitEvents(engine,events1),braEvents=ipCircuitEvents(engine,events2);
       const first=engine.run(ketEvents),second=engine.run(braEvents);
       const rawFirst=engine.copy(first),rawSecond=engine.copy(second);
@@ -5581,7 +5782,7 @@ def build_interactive_lattice_html(lattice) -> str:
         if(!exact.zero && exact.power>(norm1.power+norm2.power)/2+1e-9)
           throw Error('Internal consistency check failed for one operator word.');
         ipAddExactTerm(sum,term.coefficient,exact);
-        termResults.push({coefficient:ipRatText(term.coefficient),
+        termResults.push({coefficient:ipCRText(term.coefficient),
           word:term.factors.map(formatDesignedOperator).join(' ')||'I',
           factors:term.factors.map(ev=>({...ev,qubits:[...ev.qubits]})),exact});
         yield {completed:i+1,total:terms.length};
@@ -5591,10 +5792,10 @@ def build_interactive_lattice_html(lattice) -> str:
         exactSum,value:exactSum.value,norm1,norm2,zeroInput1:first.dead,zeroInput2:second.dead,
         projectors1:first.projectionLog,projectors2:second.projectionLog,ketEvents,braEvents,
         termCount:terms.length,terms:termResults,reference:engine.metadata(),
-        method:'Ordered expression expansion with exact rational coefficients and phase-polynomial contractions'};
+        method:'Ordered expression expansion with exact complex rational coefficients and phase-polynomial contractions'};
     }
-    function computeUnnormalizedMatrixElement(engine,events1,events2,operatorRecord=null) {
-      const steps=ipMatrixElementSteps(engine,events1,events2,operatorRecord);
+    function computeUnnormalizedMatrixElement(engine,events1,events2,operatorRecord=null,operatorLibrary=savedOperators) {
+      const steps=ipMatrixElementSteps(engine,events1,events2,operatorRecord,operatorLibrary);
       for(;;){const next=steps.next();if(next.done)return next.value;}
     }
     function normalizeMatrixElementReport(report) {
@@ -5619,7 +5820,7 @@ def build_interactive_lattice_html(lattice) -> str:
       for(const [i,key] of ['a','b','c','d'].entries()) {
         const coefficient=report.exactSum.coefficients[key];
         ipAddExactTerm(sum,
-          ipRational(BigInt(coefficient.numerator),BigInt(coefficient.denominator)),
+          ipCRational(ipRational(BigInt(coefficient.numerator),BigInt(coefficient.denominator))),
           {zero:false,power:-denominatorPower+(i%2?0.5:0),phase8:i>=2?2:0});
       }
       const exactSum=ipExactSumResult(sum);
@@ -5671,7 +5872,7 @@ def build_interactive_lattice_html(lattice) -> str:
       html+=`<p>O₁, chronological preparation:</p><pre>${ipCircuitText(report.ketEvents)}</pre>
         <p>O₂†, chronological application after O:</p><pre>${ipCircuitText(ipAdjointEvents(report.braEvents))}</pre></details>`;
       html+=`<details><summary>Smart expectation method and reference state</summary>
-        <p>Each ordered term uses the existing R-symbol engine: affine-support matching and an exact quadratic phase-polynomial Gauss sum, without enumerating physical state amplitudes. Projector branches stay symbolic, not expanded into separate vectors. Decimal scalars are retained as exact fractions, and term results are summed exactly in Q(√2, i).</p>
+        <p>Each ordered term uses the existing R-symbol engine: affine-support matching and an exact quadratic phase-polynomial Gauss sum, without enumerating physical state amplitudes. Projector branches stay symbolic, not expanded into separate vectors. Real and imaginary scalar components are retained as exact fractions, and term results are summed exactly in Q(√2, i).</p>
         <p>Y = iXZ, including its global i; Bₜ is the product of the triangle’s three Z operators; Aₛ uses the complete X/CZ star. P†P = P, not I. A zero projector contribution is kept as zero, not treated as an error.</p>
         <p>Reference: normalized ∏ₛ(I + Aₛ)|0…0⟩, with ${meta.completeStars} independent complete stars on ${meta.physicalQubits} qubits, identical to the R workbench. Products of Bₜ are +1 on this reference; unmatched factors are not automatically set to zero.</p>
         <p>Up to 256 distinct ordered terms after expanding sums are supported. Larger expressions produce an explicit error, never a partial answer.</p></details>`;
@@ -5688,7 +5889,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if(ipOperatorSelect.value&&!selected){refreshIPOperatorDropdown();return;}
       const token=++ipCalculationToken;
       const events1=deepClone(one.state.operationLog),events2=deepClone(two.state.operationLog);
-      const record=selected?deepClone(selected):null,name1=one.name,name2=two.name;
+      const record=selected?deepClone(selected):null,operatorLibrary=deepClone(savedOperators),name1=one.name,name2=two.name;
       setIPCalculationButtons(true,normalized?'normalized':'raw');
       ipResultDiv.setAttribute('aria-busy','true');
       ipResultDiv.textContent=normalized?'Contracting ⟨2|O|1⟩ and computing the original input-norm denominator…':'Contracting ⟨2|O|1⟩ with exact phases and unnormalized projector weights…';
@@ -5699,7 +5900,7 @@ def build_interactive_lattice_html(lattice) -> str:
         if(token!==ipCalculationToken){steps?.return();return;}
         try {
           if(!ipExactEngine)ipExactEngine=new RSymbolicEngine(siteData,starData,triangleData);
-          if(!steps)steps=ipMatrixElementSteps(ipExactEngine,events1,events2,record);
+          if(!steps)steps=ipMatrixElementSteps(ipExactEngine,events1,events2,record,operatorLibrary);
           const start=performance.now();
           for(;;) {
             const next=steps.next();
