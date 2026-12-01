@@ -716,6 +716,7 @@ def build_interactive_lattice_html(lattice) -> str:
       <button class="btn mode-btn active" data-mode="Z" title="Append Z to the ordered circuit; use Undo or Erase to remove">Z</button>
       <button class="btn mode-btn" data-mode="X" title="Append X to the ordered circuit, including on a qubit used before">X</button>
       <button class="btn mode-btn" data-mode="R" title="Append R = exp(+iπ Z/4) to the ordered circuit">R</button>
+      <button class="btn mode-btn" data-mode="Rdag" title="Append R† = exp(−iπ Z/4) to the ordered circuit">R†</button>
       <button class="btn mode-btn" data-mode="CZ" title="Append CZ between two qubits; repeating a pair adds another gate">CZ</button>
       <button class="btn mode-btn" data-mode="P_PLUS" title="Postselect star Aₛ = +1; Pₛ⁺ = (I + Aₛ)/2">P+</button>
       <button class="btn mode-btn" data-mode="P_MINUS" title="Postselect star Aₛ = −1; Pₛ⁻ = (I − Aₛ)/2">P-</button>
@@ -747,7 +748,7 @@ def build_interactive_lattice_html(lattice) -> str:
       <span class="toolbar-label">Visibility</span>
       <button class="btn visibility-btn active" data-visibility="Z" title="Show or hide Z labels">Z</button>
       <button class="btn visibility-btn active" data-visibility="X" title="Show or hide X labels">X</button>
-      <button class="btn visibility-btn active" data-visibility="R" title="Show or hide R labels (also within XR/RX)">R</button>
+      <button class="btn visibility-btn active" data-visibility="R" title="Show or hide R and R† labels (also within XR/RX)">R</button>
       <button class="btn visibility-btn active" data-visibility="CZ" title="Show or hide CZ connections and labels">CZ</button>
       <button class="btn visibility-btn active" data-visibility="P" title="Show or hide postselected star projector marks">Projectors</button>
       <button class="btn violation-btn active" data-violation="STAR" title="Show or hide violated star operators">Aₛ Vio.</button>
@@ -871,6 +872,7 @@ def build_interactive_lattice_html(lattice) -> str:
         <button type="button" class="btn designer-mode" data-designer-mode="Y" title="Design Pauli Y on a qubit" aria-pressed="false">Y</button>
         <button type="button" class="btn designer-mode" data-designer-mode="CZ" title="Choose two distinct qubits for CZ" aria-pressed="false">CZ</button>
         <button type="button" class="btn designer-mode" data-designer-mode="R" title="R = exp(+iπ Z/4)" aria-pressed="false">R</button>
+        <button type="button" class="btn designer-mode" data-designer-mode="Rdag" title="R† = exp(−iπ Z/4)" aria-pressed="false">R†</button>
         <button type="button" class="btn designer-mode" data-designer-mode="P_PLUS" title="Design (I + Aₛ)/2 on a complete star; no postselection is performed" aria-pressed="false">P+</button>
         <button type="button" class="btn designer-mode" data-designer-mode="P_MINUS" title="Design (I − Aₛ)/2 on a complete star; no postselection is performed" aria-pressed="false">P-</button>
         <button type="button" class="btn designer-mode" data-designer-mode="A" title="Design the full Aₛ operator on a complete star" aria-pressed="false">Aₛ</button>
@@ -1304,7 +1306,7 @@ def build_interactive_lattice_html(lattice) -> str:
       }
 
       if (event.type === "X" && event.autoInterfaceCorrection) return "X (s-interface correction)";
-      return event.type;
+      return event.type === "Rdag" ? "R†" : event.type;
     }
 
     function updateTrackedTable() {
@@ -3077,10 +3079,13 @@ def build_interactive_lattice_html(lattice) -> str:
               mask ^= qubitBit(a)^qubitBit(b);
               explanation+=`X<sub>${q}</sub> conjugates adjacent ring CZ gates → Z<sub>${a}</sub>Z<sub>${b}</sub>.`;
             }
-          } else if (ev.type==="R" && tipSet.has(q)) {
-            phasePower+=1;
+          } else if ((ev.type==="R" || ev.type==="Rdag") && tipSet.has(q)) {
+            const dagger=ev.type==="Rdag";
+            phasePower+=dagger?-1:1;
             mask ^= qubitBit(q);
-            explanation=`R<sub>${q}</sub>† X<sub>${q}</sub> R<sub>${q}</sub> = iX<sub>${q}</sub>Z<sub>${q}</sub>.`;
+            explanation=dagger
+              ? `R<sub>${q}</sub> X<sub>${q}</sub> R<sub>${q}</sub>† = −iX<sub>${q}</sub>Z<sub>${q}</sub>.`
+              : `R<sub>${q}</sub>† X<sub>${q}</sub> R<sub>${q}</sub> = iX<sub>${q}</sub>Z<sub>${q}</sub>.`;
           }
         } else if (ev.type==="CZ" && ev.qubits.length===2) {
           const [a,b]=ev.qubits;
@@ -3093,7 +3098,7 @@ def build_interactive_lattice_html(lattice) -> str:
           }
         }
         if (beforeMask!==mask || beforePhase!==phasePower) {
-          steps.push({number:index+1, operator:ev.type, qubits:ev.qubits, explanation,
+          steps.push({number:index+1, operator:ev.type==="Rdag"?"R†":ev.type, qubits:ev.qubits, explanation,
             phase:formatPhase(phasePower), mask:zExpression(mask)});
         } else { unaffected++; }
       }
@@ -3185,15 +3190,22 @@ def build_interactive_lattice_html(lattice) -> str:
         // U† A U is NOT sufficient after a non-unitary projector; use the
         // normalized projected state from the exact symbolic engine instead.
         try {
-          const value = starExpectation(obj);
-          const steps = operationLog.filter(ev => ev.type === "P")
-            .map(ev => `P${ev.sign===1?"+":"−"}(A${ev.starId})`).join(" → ");
+          const engine=getMainExactEngine(), state=mainExactStateFor();
+          const value=starExpectation(obj);
+          const raw=engine.copy(state);
+          if(!raw.dead)raw.logScale+=state.logSuccess/2;
+          const acted=engine.copy(raw);
+          if(!acted.dead)engine.applyStar(acted,obj.id);
+          const numerator=engine.innerExact(acted,raw,true),norm=engine.innerExact(raw,raw);
           expectationContent.innerHTML = `<strong>${obj.color} star A<sub>${obj.id}</sub></strong>
             <p class="expectation-result">⟨A<sub>${obj.id}</sub>⟩ = ${formatMainValue(value)}</p>
-            <p>The expectation is evaluated in the <strong>normalized postselected state</strong>, not by unitary conjugation alone.</p>
-            <div class="expectation-equation">|ψ'⟩ = P|ψ⟩ / √⟨ψ|P|ψ⟩, &nbsp; P=(I±Aₛ)/2</div>
-            <p>Chronological projector sequence: ${steps}</p>
-            <p class="expectation-note">All intervening X/Z/R/CZ gates are included in the symbolic calculation.</p>`;
+            <details open><summary>Working — exact postselected expectation</summary>
+            <p>K is the chronological preparation circuit including every projector P=(I±Aₛ)/2, without additional renormalization.</p>
+            <pre>${ipCircuitText(operationLog)}</pre>
+            <div class="expectation-equation">⟨A<sub>${obj.id}</sub>⟩ = ⟨Ω|K† A<sub>${obj.id}</sub> K|Ω⟩ / ⟨Ω|K†K|Ω⟩<br>
+            = ${ipExactHTML(numerator)} / ${ipExactHTML(norm)} = ${formatMainValue(value)}</div>
+            ${norm.zero?'<p>The state has zero norm; normalization is undefined.</p>':`<p>Exact contraction: ${numerator.zero?'zero contribution':`${numerator.freeVariables} free binary variables in the phase-polynomial sum`}.</p>`}
+            ${ipProjectorDetails(state.projectionLog,'Preparation')}</details>`;
         } catch (error) {
           expectationContent.textContent = `Postselected star expectation unavailable: ${error.message}`;
         }
@@ -3211,7 +3223,7 @@ def build_interactive_lattice_html(lattice) -> str:
           <div class="expectation-qubits">Outer X tips: ${obj.x_qubits.join(", ")}<br>Inner CZ ring: ${obj.inner_qubits.join(" → ")} → ${obj.inner_qubits[0]}</div>
           <p>U is the ordered gate sequence (${operationLog.length} gates). Conjugate in <b>reverse chronological order</b>:</p>
           <div class="expectation-equation">U† A<sub>${obj.id}</sub> U = ${calc.phase} · A<sub>${obj.id}</sub> · Q<br>Q = ${zExpression(calc.mask)}</div>
-          <details ${calc.steps.length<=12?"open":""}><summary>Gate-by-gate conjugation (${calc.steps.length} contributing; ${calc.unaffected} commuting)</summary>
+          <details open><summary>Gate-by-gate conjugation (${calc.steps.length} contributing; ${calc.unaffected} commuting)</summary>
           <ol class="expectation-steps">${steps||"<li>All applied gates commute with this star.</li>"}</ol></details>
           <p><strong>Triangle reduction:</strong> ${reduction}</p>
           <div class="expectation-equation">⟨Ω|U† A<sub>${obj.id}</sub> U|Ω⟩ = ${calc.phase} × ⟨Ω|Q|Ω⟩ = <b>${calc.value===1?"+1":(calc.value===-1?"−1":"0")}</b></div>
@@ -3225,7 +3237,7 @@ def build_interactive_lattice_html(lattice) -> str:
           <div class="expectation-qubits">B<sub>${obj.id}</sub> = ${obj.qubits.map(q=>`Z<sub>${q}</sub>`).join(" · ")}</div>
           <div class="expectation-equation">U† B<sub>${obj.id}</sub> U = (−1)<sup>${calc.hits.length}</sup> B<sub>${obj.id}</sub> = ${calc.value===1?"+":"−"}B<sub>${obj.id}</sub></div>
           <details open><summary>Contributing gates (${calc.hits.length})</summary><ol class="expectation-steps">${items||"<li>No X gates on this triangle.</li>"}</ol></details>
-          <p>${calc.ignored} other gate${calc.ignored===1?"":"s"} commute with this B<sub>t</sub> (Z, R, CZ, star projectors, or X on other qubits).</p>
+          <p>${calc.ignored} other gate${calc.ignored===1?"":"s"} commute with this B<sub>t</sub> (Z, R, R†, CZ, star projectors, or X on other qubits).</p>
           <div class="expectation-equation">⟨Ω|U† B<sub>${obj.id}</sub> U|Ω⟩ = (−1)<sup>${calc.hits.length}</sup> = <b>${calc.value===1?"+1":"−1"}</b></div>`;
       }
     }
@@ -3444,11 +3456,12 @@ def build_interactive_lattice_html(lattice) -> str:
         // If both a and b are X-support tips, both Z factors appear and
         // there is the usual minus sign when put into X...Z normal order.
         // --------------------------------------------------------------
-        if (event.type === "R" && event.qubits.length === 1) {
+        if ((event.type === "R" || event.type === "Rdag") && event.qubits.length === 1) {
           const q = event.qubits[0];
           if (xTipSet.has(q)) {
-            // R† X R = Y = i X Z; R commutes with every diagonal Z/CZ.
-            phasePower += 1;
+            // R† X R = i X Z; R X R† = -i X Z.
+            // Both commute with every diagonal Z/CZ.
+            phasePower += event.type === "Rdag" ? -1 : 1;
             zMask ^= qubitBit(q);
           }
           continue;
@@ -3751,17 +3764,17 @@ def build_interactive_lattice_html(lattice) -> str:
       const xs = [],ys = [],texts = [],customdata = [];
       const bySite = new Map();
       for (const ev of operationLog) {
-        if (!["X","Z","R"].includes(ev.type) || ev.qubits.length!==1) continue;
+        if (!["X","Z","R","Rdag"].includes(ev.type) || ev.qubits.length!==1) continue;
         const id=ev.qubits[0];
         if (!bySite.has(id)) bySite.set(id,[]);
         bySite.get(id).push(ev.type);
       }
       for (const [siteId,gates] of bySite) {
         const site=siteById.get(siteId);if(!site)continue;
-        const visible=gates.filter(type=>operatorVisibility[type]);
+        const visible=gates.filter(type=>operatorVisibility[type==="Rdag"?"R":type]);
         if(!visible.length)continue;
         xs.push(site.x+0.18);ys.push(site.y+0.25);
-        texts.push([...visible].reverse().join(""));
+        texts.push([...visible].reverse().map(type=>type==="Rdag"?"R†":type).join(""));
         customdata.push(siteId);
       }
       return {xs,ys,texts,customdata};
@@ -4060,11 +4073,12 @@ def build_interactive_lattice_html(lattice) -> str:
       setStatus(`Applied ${newOp} to qubit ${siteId}.`);
     }
 
-    function handleR(siteId) {
-      pushHistory(`applying R on qubit ${siteId}`);
-      recordOperation("R", [siteId]);
+    function handleR(siteId, dagger=false) {
+      const type=dagger?"Rdag":"R", label=dagger?"R†":"R";
+      pushHistory(`applying ${label} on qubit ${siteId}`);
+      recordOperation(type, [siteId]);
       render();
-      setStatus(`Applied R to qubit ${siteId}. R = exp(+iπZ/4).`);
+      setStatus(`Applied ${label} to qubit ${siteId}. ${label} = exp(${dagger?"−":"+"}iπZ/4).`);
     }
 
     function handleCZ(siteId) {
@@ -4129,7 +4143,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function handleErase(siteId) {
       const existingOp = localOps.get(siteId) || null;
-      const hasR = operationLog.some(ev=>ev.type==="R" && ev.qubits.length===1 && ev.qubits[0]===siteId);
+      const hasR = operationLog.some(ev=>(ev.type==="R"||ev.type==="Rdag") && ev.qubits.length===1 && ev.qubits[0]===siteId);
       const connectedPairs = czPairs.filter(([a, b]) => a === siteId || b === siteId);
       const wasPending = pendingCZ === siteId;
 
@@ -4144,7 +4158,7 @@ def build_interactive_lattice_html(lattice) -> str:
         descriptionParts.push(`${existingOp} on qubit ${siteId}`);
       }
 
-      if (hasR) descriptionParts.push(`R on qubit ${siteId}`);
+      if (hasR) descriptionParts.push(`R/R† on qubit ${siteId}`);
       if (connectedPairs.length > 0) {
         descriptionParts.push(describeConnectedCZs(siteId, connectedPairs));
       }
@@ -4424,7 +4438,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const ids=(ev.qubits||[]).map(q=>'q'+q).join(', ');
       if(ev.type==='P')return `P${ev.sign===1?'+':'−'} on star A${ev.starId}${ev.autoSemion?' (automatic s)':''}`;
       if(ev.type==='CZ')return `CZ(${ids})`;
-      return `${ev.type}(${ids})${ev.autoInterfaceCorrection?' (interface correction)':''}`;
+      return `${ev.type==='Rdag'?'R†':ev.type}(${ids})${ev.autoInterfaceCorrection?' (interface correction)':''}`;
     }
     // ====================================================================
     // Calculation operator designer: a symbolic expression ONLY.
@@ -4444,9 +4458,9 @@ def build_interactive_lattice_html(lattice) -> str:
     function validateDesignedOperator(ev) {
       if (!ev || typeof ev !== 'object' || Array.isArray(ev)) throw Error('Invalid proposed operator.');
       const kind=ev.type, qubits=ev.qubits;
-      if (!['X','Y','Z','R','CZ','P','A','B','I','PLUS','MINUS','SCALAR','DIVIDE','LPAREN','RPAREN','REF'].includes(kind) || !Array.isArray(qubits))
+      if (!['X','Y','Z','R','Rdag','CZ','P','A','B','I','PLUS','MINUS','SCALAR','DIVIDE','LPAREN','RPAREN','REF'].includes(kind) || !Array.isArray(qubits))
         throw Error('Unknown proposed operator type.');
-      const arity=kind==='CZ'?2:(['X','Y','Z','R'].includes(kind)?1:0);
+      const arity=kind==='CZ'?2:(['X','Y','Z','R','Rdag'].includes(kind)?1:0);
       if (qubits.length!==arity || qubits.some(q=>!Number.isInteger(q)||!siteById.has(q)))
         throw Error('Invalid operator qubit IDs.');
       const result={type:kind,qubits:[...qubits]};
@@ -4488,7 +4502,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if(rec.order!=='expression') {
         // Older JSON files store the first-acting gate first. Do not reverse
         // expression tokens or reinterpret old noncommuting products.
-        if(operators.some(ev=>!['X','Y','Z','R','CZ','P','A','B'].includes(ev.type)))
+        if(operators.some(ev=>!['X','Y','Z','R','Rdag','CZ','P','A','B'].includes(ev.type)))
           throw Error('Algebraic tokens require order="expression".');
         operators.reverse();
       }
@@ -4548,7 +4562,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (ev.type==='P') return `P${ev.sign===1?'+':'−'}(A${ev.starId})`;
       if (ev.type==='A') return `Aₛ(${ev.starId})`;
       if (ev.type==='B') return `Bₜ(${ev.triangleId})`;
-      return `${ev.type}(${ev.qubits.map(q=>'q'+q).join(', ')})`;
+      return `${ev.type==='Rdag'?'R†':ev.type}(${ev.qubits.map(q=>'q'+q).join(', ')})`;
     }
     function showOperatorDesignerMessage(message) {
       operatorDesignerStatus.textContent=message;
@@ -4564,7 +4578,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (ev.type==='P') return `P^{${ev.sign===1?'+':'-'}}_{s${ev.starId}}`;
       if (ev.type==='A') return `A_{s${ev.starId}}`;
       if (ev.type==='B') return `B_{t${ev.triangleId}}`;
-      const symbol=ev.type==='CZ'?'\\mathrm{CZ}':ev.type;
+      const symbol=ev.type==='CZ'?'\\mathrm{CZ}':ev.type==='Rdag'?'R^{\\dagger}':ev.type;
       return `${symbol}_{${ev.qubits.map(q=>'q'+q).join(',')}}`;
     }
     // Expression tokens are written LEFT TO RIGHT.  This is a mathematical
@@ -4626,7 +4640,7 @@ def build_interactive_lattice_html(lattice) -> str:
       return parts.real==='0' && parts.imag==='0';
     }
     function operatorTokenIsFactor(type) {
-      return ['X','Y','Z','R','CZ','P','A','B','I','REF','SCALAR','LPAREN'].includes(type);
+      return ['X','Y','Z','R','Rdag','CZ','P','A','B','I','REF','SCALAR','LPAREN'].includes(type);
     }
     function inspectOperatorExpression(tokens) {
       if (!Array.isArray(tokens) || tokens.length>2000)
@@ -4858,10 +4872,11 @@ def build_interactive_lattice_html(lattice) -> str:
             sub.append(index('q',q));
           });
         }
-        const symbol=element('mi',ev.type,ev.type==='CZ'?{mathvariant:'normal'}:{});
-        const result=element(ev.type==='P'?'msubsup':'msub');
+        const symbol=element('mi',ev.type==='Rdag'?'R':ev.type,ev.type==='CZ'?{mathvariant:'normal'}:{});
+        const result=element(ev.type==='P'||ev.type==='Rdag'?'msubsup':'msub');
         result.append(symbol,sub);
         if (ev.type==='P') result.append(element('mo',ev.sign===1?'+':'−'));
+        else if(ev.type==='Rdag') result.append(element('mo','†'));
         return result;
       }
       function expression(ast) {
@@ -4969,7 +4984,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function designOperatorOnQubit(id) {
       if (!operatorCanvasReady() || !siteById.has(id)) return false;
-      if (['X','Y','Z','R'].includes(operatorDesignMode))
+      if (['X','Y','Z','R','Rdag'].includes(operatorDesignMode))
         return appendDesignedOperator({type:operatorDesignMode,qubits:[id]});
       if (operatorDesignMode!=='CZ') return false;
       if (operatorPendingCZ===null) {
@@ -5055,9 +5070,9 @@ def build_interactive_lattice_html(lattice) -> str:
       const traces=[],shapes=[],ink='#0f766e';
       const sites=new Map(),stars=new Map(),triangles=new Map();
       function add(map,id,text) {if(!map.has(id))map.set(id,[]);map.get(id).push(text);}
-      operatorDraft.filter(ev=>['X','Y','Z','R','CZ','P','A','B'].includes(ev.type)).forEach((ev,i)=>{
-        const label=`#${i+1} ${ev.type==='P'?(ev.sign===1?'P+':'P−'):ev.type==='A'?'Aₛ':ev.type==='B'?'Bₜ':ev.type}`;
-        if (['X','Y','Z','R'].includes(ev.type)) add(sites,ev.qubits[0],label);
+      operatorDraft.filter(ev=>['X','Y','Z','R','Rdag','CZ','P','A','B'].includes(ev.type)).forEach((ev,i)=>{
+        const label=`#${i+1} ${ev.type==='P'?(ev.sign===1?'P+':'P−'):ev.type==='A'?'Aₛ':ev.type==='B'?'Bₜ':ev.type==='Rdag'?'R†':ev.type}`;
+        if (['X','Y','Z','R','Rdag'].includes(ev.type)) add(sites,ev.qubits[0],label);
         else if (ev.type==='A'||ev.type==='P') add(stars,ev.starId,label);
         else if (ev.type==='B') add(triangles,ev.triangleId,label);
         else if (ev.type==='CZ') {
@@ -5139,7 +5154,7 @@ def build_interactive_lattice_html(lattice) -> str:
         // CZ curves (including saved-state curves) may be the top Plotly
         // hit at a qubit endpoint. Use the actual click position, not the
         // nearest point on that curve, to recover the intended qubit.
-        if (['X','Y','Z','R','CZ'].includes(mode)) {
+        if (['X','Y','Z','R','Rdag','CZ'].includes(mode)) {
           let nearest=null,distance=12;
           for (const q of siteData) {
             const d=Math.hypot(fl.xaxis.d2p(q.x)-px,fl.yaxis.d2p(q.y)-py);
@@ -5188,7 +5203,7 @@ def build_interactive_lattice_html(lattice) -> str:
       calculationStatus.textContent=`Viewing “${saved.name}” · ${events.length} saved preparation operations (read-only). Operator designs are a separate overlay.`;
       calculationStateInfo.textContent='';
       const lines=[`Name: ${saved.name}`,`Saved: ${saved.savedAt}`,`Qubits: ${siteData.length}`,
-        `X: ${events.filter(e=>e.type==='X').length} · Z: ${events.filter(e=>e.type==='Z').length} · R: ${events.filter(e=>e.type==='R').length}`,
+        `X: ${events.filter(e=>e.type==='X').length} · Z: ${events.filter(e=>e.type==='Z').length} · R: ${events.filter(e=>e.type==='R').length} · R†: ${events.filter(e=>e.type==='Rdag').length}`,
         `CZ: ${events.filter(e=>e.type==='CZ').length} · P+: ${events.filter(e=>e.type==='P'&&e.sign===1).length} · P−: ${events.filter(e=>e.type==='P'&&e.sign===-1).length}`];
       for(const line of lines){const p=document.createElement('p');p.textContent=line;calculationStateInfo.appendChild(p);}
       calculationOperationList.textContent='';
@@ -5555,19 +5570,19 @@ def build_interactive_lattice_html(lattice) -> str:
         <div class="ip-norms"><span>⟨1|1⟩ = ${ipExactHTML(report.norm1)}</span><span>⟨2|2⟩ = ${ipExactHTML(report.norm2)}</span></div>
         <p class="ip-note">No division by either norm. Saved Playground projections use normalized branches; this calculation removes those extra positive normalization factors, while retaining every projector’s 1/2.</p>`;
       if (report.zeroInput1 || report.zeroInput2) html += '<p class="ip-note">A zero input gives inner product 0. A normalized overlap for that input would be undefined.</p>';
-      html += `<details><summary>Operator order and residual</summary>
+      html += `<details open><summary>Operator order and residual</summary>
         <p>For chronological gates G₁ → … → Gₙ, O = Gₙ … G₁. The bra reverses the order and adjoints every gate. R† = exp(−iπZ/4); X, Z, CZ and P± are Hermitian.</p>
         <p>O₁, applied to |Ω⟩:</p><pre>${ipCircuitText(report.ketEvents)}</pre>
         <p>Then O₂† (rightmost factor acts first):</p><pre>${ipCircuitText(ipAdjointEvents(report.braEvents))}</pre>
         ${ipResidualHTML(report.residual)}</details>`;
-      html += '<details><summary>Symbolic contraction and reference state</summary>';
+      html += '<details open><summary>Symbolic contraction and reference state</summary>';
       if (red) html += `<p>Ground-state signs aligned using ${red.groundSignAlignmentStars.length} star factor(s). ${ex.variables} binary variables, ${ex.rank} matching constraints, ${ex.freeVariables} free variables; the quadratic Gauss sum is evaluated algebraically, not by enumerating state amplitudes.</p>
         <p>Prefactor: ${ipExactHTML({zero:false,power:red.prefactorPower,phase8:red.prefactorPhase8})}; Gauss sum: ${ipExactHTML(red.gaussSum)}.</p>`;
       else html += `<p>${rEscape(ex.reason || 'Exact orthogonality detected before the phase sum.')}</p>`;
       html += `<p>Reference: normalized ∏ₛ(I + Aₛ)|0…0⟩ using ${meta.completeStars} independent complete stars on ${meta.physicalQubits} qubits—the same reference as the R workbench.</p>
         <p>The reference fixes ${meta.extraDiagonalConstraints} additional diagonal constraints beyond the ${meta.triangleRank} independent Bₜ constraints. A residual outside the Bₜ span is not automatically zero.</p>
         <p>For R = exp(+iπZ/4), ⟨R⟩ = (1 + i⟨Z⟩)/√2. In particular, ⟨Z⟩ = 0 gives ⟨R⟩ = 1/√2, not 0.</p></details>`;
-      if (report.projectors1.length || report.projectors2.length) html += `<details><summary>Projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
+      if (report.projectors1.length || report.projectors2.length) html += `<details open><summary>Projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
       return html;
     }
     // ====================================================================
@@ -5847,7 +5862,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if(report.normalizationUndefined) {
         html+='<div class="ip-error">Normalized ⟨2|O|1⟩ is undefined: at least one input state has zero norm.</div>'+normHTML;
         html+='<p class="ip-note">√(⟨2|2⟩ ⟨1|1⟩) = 0, so division is not performed. The unnormalized matrix element is 0. Choose two nonzero input states. Saved states and the operator draft are unchanged.</p>';
-        if(report.projectors1.length||report.projectors2.length)html+=`<details><summary>Input-state projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
+        if(report.projectors1.length||report.projectors2.length)html+=`<details open><summary>Input-state projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
         return html;
       }
       const ex=report.exactSum;
@@ -5863,7 +5878,7 @@ def build_interactive_lattice_html(lattice) -> str:
         html+='<p class="ip-note">Evaluates ⟨Ω|O₂† O O₁|Ω⟩. No division by either input norm. Every P± in the states or in O keeps its 1/2; O is not postselected or renormalized. Saved states and the operator draft are unchanged.</p>';
       }
       if(report.zeroInput1||report.zeroInput2)html+='<p class="ip-note">An input is the zero vector, so this matrix element is exactly zero.</p>';
-      html+=`<details><summary>Ordered expression and symbolic terms (${report.termCount})</summary>
+      html+=`<details open><summary>Ordered expression and symbolic terms (${report.termCount})</summary>
         <p>The saved expression is read in mathematical left-to-right order; its rightmost factor acts first. Products are never reordered as if all factors commuted. Sums are combined by linearity, including their complex phases.</p>
         ${report.normalized?'<p>The terms below form the unnormalized numerator; their exact sum is divided once by the common input-norm denominator shown above.</p>':''}`;
       if(!report.termCount)html+='<p>The expression cancels exactly to the zero operator before contraction.</p>';
@@ -5871,13 +5886,13 @@ def build_interactive_lattice_html(lattice) -> str:
       if(report.terms.length>64)html+=`<p>Showing 64 of ${report.terms.length} terms; all terms are included in the result.</p>`;
       html+=`<p>O₁, chronological preparation:</p><pre>${ipCircuitText(report.ketEvents)}</pre>
         <p>O₂†, chronological application after O:</p><pre>${ipCircuitText(ipAdjointEvents(report.braEvents))}</pre></details>`;
-      html+=`<details><summary>Smart expectation method and reference state</summary>
+      html+=`<details open><summary>Smart expectation method and reference state</summary>
         <p>Each ordered term uses the existing R-symbol engine: affine-support matching and an exact quadratic phase-polynomial Gauss sum, without enumerating physical state amplitudes. Projector branches stay symbolic, not expanded into separate vectors. Real and imaginary scalar components are retained as exact fractions, and term results are summed exactly in Q(√2, i).</p>
         <p>Y = iXZ, including its global i; Bₜ is the product of the triangle’s three Z operators; Aₛ uses the complete X/CZ star. P†P = P, not I. A zero projector contribution is kept as zero, not treated as an error.</p>
         <p>Reference: normalized ∏ₛ(I + Aₛ)|0…0⟩, with ${meta.completeStars} independent complete stars on ${meta.physicalQubits} qubits, identical to the R workbench. Products of Bₜ are +1 on this reference; unmatched factors are not automatically set to zero.</p>
         <p>Up to 256 distinct ordered terms after expanding sums are supported. Larger expressions produce an explicit error, never a partial answer.</p></details>`;
-      if(report.identityReport)html+=`<details><summary>Identity residual certificate</summary>${ipResidualHTML(report.identityReport.residual)}</details>`;
-      if(report.projectors1.length||report.projectors2.length)html+=`<details><summary>Input-state projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
+      if(report.identityReport)html+=`<details open><summary>Identity residual certificate</summary>${ipResidualHTML(report.identityReport.residual)}</details>`;
+      if(report.projectors1.length||report.projectors2.length)html+=`<details open><summary>Input-state projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
       return html;
     }
     function calculateSavedIP(normalized=false) {
@@ -5985,8 +6000,8 @@ def build_interactive_lattice_html(lattice) -> str:
       // P+ and P- act on complete star polygons, not individual qubits.
       // They are handled by the star-selection hit test below.
       if (isProjectorMode()) return;
-      if (currentMode === "R") {
-        handleR(siteId);
+      if (currentMode === "R" || currentMode === "Rdag") {
+        handleR(siteId,currentMode === "Rdag");
       } else if (currentMode === "Z") {
         handleLocalOp(siteId, "Z");
       } else if (currentMode === "X") {
@@ -6023,7 +6038,7 @@ def build_interactive_lattice_html(lattice) -> str:
           clearAnyonGuidance();
         }
         currentMode = btn.dataset.mode;
-        if (isProjectorMode() || currentMode === "ERASE") {
+        if (expectationMode || isProjectorMode() || currentMode === "ERASE") {
           expectationMode = null;
           inspectedObject = null;
           updateExpectationButtons();
@@ -6045,7 +6060,7 @@ def build_interactive_lattice_html(lattice) -> str:
             "Mode: Erase. Click a qubit to remove its local operators and connected CZs, or click a visible P+/P- label to remove all projectors on that star."
           );
         } else {
-          setStatus(`Mode: ${currentMode}`);
+          setStatus(`Mode: ${currentMode==="Rdag"?"R†":currentMode}`);
         }
         if (finishNote) setStatus(finishNote + " " + statusDiv.textContent);
       });
