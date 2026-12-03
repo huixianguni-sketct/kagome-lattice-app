@@ -706,10 +706,12 @@ def build_interactive_lattice_html(lattice) -> str:
         <option value="f_BG">f_BG (m_BG with blue Z string)</option>
         <option value="f_BR">f_BR (m_BR with blue Z string)</option>
         <option value="f_RG">f_RG (m_RG with red Z string)</option>
-        <option value="s1">s1 (straight: horizontal / diagonal)</option>
-        <option value="s2">s2 (mirror: horizontal / diagonal)</option>
-        <option value="s1-bent">s1 (acute bends, no projectors)</option>
-        <option value="s2-bent">s2 (acute bends, no projectors)</option>
+        <option value="s1">s1 (cyclic CZ: straight + acute bends)</option>
+        <option value="s2">s2 (cyclic CZ: straight + acute bends)</option>
+        <option value="s1-legacy">s1 (legacy straight: optimized CZ)</option>
+        <option value="s2-legacy">s2 (legacy straight: optimized CZ)</option>
+        <option value="s1-bent">s1 (legacy bent: GF(2) solver, no projectors)</option>
+        <option value="s2-bent">s2 (legacy bent: GF(2) solver, no projectors)</option>
         <option value="s1-manual">s1 (manual CZ)</option>
         <option value="s2-manual">s2 (manual CZ)</option>
       </select>
@@ -1508,7 +1510,10 @@ def build_interactive_lattice_html(lattice) -> str:
     // ---------------------------------------------------------------
     function isManualSGuide(kind=anyonKind) { return kind==='s1-manual' || kind==='s2-manual'; }
     function isBentSGuide(kind=anyonKind) { return kind==='s1-bent' || kind==='s2-bent'; }
-    function isSGuide(kind=anyonKind) { return kind==='s1' || kind==='s2' || isManualSGuide(kind) || isBentSGuide(kind); }
+    // Main s1/s2: acute-bend geometry, physical RGB cyclic CZs, endpoint P+.
+    function isCyclicSGuide(kind=anyonKind) { return kind==='s1' || kind==='s2'; }
+    function isAcuteSGuide(kind=anyonKind) { return isCyclicSGuide(kind) || isBentSGuide(kind); }
+    function isSGuide(kind=anyonKind) { return isCyclicSGuide(kind) || kind==='s1-legacy' || kind==='s2-legacy' || isManualSGuide(kind) || isBentSGuide(kind); }
     function isMultiElectricGuide() { return anyonKind === "e2" || anyonKind === "e3"; }
     function isSingleMagneticGuide() { return anyonKind === "m" || anyonKind === "f"; }
     function isPairMagneticGuide() { return anyonKind === "m2" || anyonKind === "f2"; }
@@ -1531,7 +1536,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function sDirectionLabel() {
       if (sBasePath.length < 2) return "choose horizontal or diagonal";
-      if (isBentSGuide()) {
+      if (isAcuteSGuide()) {
         const g=sAcuteBendGeometry(sBasePath);
         return `${g?.corners.length/2||0} acute bend(s)${sBasePath.length>3 && sBasePath.at(-1)===sBasePath[0]?' · closed loop':''}`;
       }
@@ -1543,8 +1548,8 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function updateAnyonSummary() {
       // Finishing is explicit, and switching to another tool also finishes.
-      finishSBtn.hidden = !isSGuide() || sBasePath.length < 2;
-      finishSBtn.textContent = isBentSGuide() ? 'Finish (no projectors)' : 'Finish s string';
+      finishSBtn.hidden = !isSGuide() || sBasePath.length < (isCyclicSGuide()?3:2);
+      finishSBtn.textContent = isBentSGuide() ? 'Finish (no projectors)' : isCyclicSGuide() ? 'Finish: audit + endpoint P+' : 'Finish s string';
       if (!anyonKind) {
         anyonHint.textContent = "Choose an anyon, then click a highlighted qubit.";
         anyonSummary.textContent = "";
@@ -1563,14 +1568,16 @@ def build_interactive_lattice_html(lattice) -> str:
           : `${first}: CZ → X; then ${second}: CZ → X`;
         anyonSummary.textContent = `${n} X per colour · ${countCZ} CZ · ${magneticOrder}${isFGuide() ? `; then ${fZQubits.length} ${first} Z` : ""}`;
       } else if (isSGuide()) {
-        anyonHint.textContent = isBentSGuide()
-          ? "Acute turns only: select the first corner step (60°); the second 60° step is added automatically. Both corner sites carry R/R† but NO X. Joint CZ solving includes those sites. No P+ is added."
+        anyonHint.textContent = isCyclicSGuide()
+          ? "Straight or acute 60° paired turns (the second step is automatic). Spine qubits use R/R†; corner sites are R-only. Every spine R/B/G connects by CZ to ALL later sites of the same colour or next in R→B→G→R. Finish audits bulk, then P+ only at clean nontrivial endpoints."
+          : isBentSGuide()
+          ? "Legacy acute bends: paired 60° turns, R-only corners, CZ from GF(2) solver, NO projectors."
           : isManualSGuide()
           ? "Read the spine in the red → blue → green cycle. Blue joins all later colours, green joins later green/red, and red joins later red. Click Finish for endpoint projections."
           : "Finish each s ribbon to project its endpoints. At a joined interface, local X corrections are checked after the new ribbon and before the interface P+.";
         anyonSummary.textContent = sBasePath.length < 2
           ? (sBasePath.length ? "Select direction from the highlighted neighbors" : "Up/down triangles: mirrored XR ↔ RX")
-          : `${sBasePath.length} spine · ${sDirectionLabel()} · ${sGuidedX.length} X · ${sBasePath.length>1&&sBasePath[0]===sBasePath.at(-1)?sBasePath.length-1:sBasePath.length} ${isManualSGuide()||isBentSGuide()?'R/R†':'R'} · ${sAutoCZ.length} CZ · ${isBentSGuide()?'NO projectors':'endpoint P+ pending until Finish'}`;
+          : `${sBasePath.length} spine · ${sDirectionLabel()} · ${sGuidedX.length} X · ${sBasePath.length>1&&sBasePath[0]===sBasePath.at(-1)?sBasePath.length-1:sBasePath.length} ${isManualSGuide()||isAcuteSGuide()?'R/R†':'R'} · ${sAutoCZ.length} CZ · ${isBentSGuide()?'NO projectors':'endpoint P+ pending until Finish'}`;
       } else if (isMultiElectricGuide()) {
         anyonHint.textContent = "Build each coloured Z string by clicking highlighted qubits of that colour. Each colour has its own extendable path; previously placed gates may overlap.";
         const lengths=eMultiColors.map(color=>`${color}: ${(eMultiPaths[color]?.qubits || []).length} Z`);
@@ -2260,7 +2267,7 @@ def build_interactive_lattice_html(lattice) -> str:
       // reproduces the R/Rdag assignments in the uploaded bent example.
       const firstUp=sDirectedTriangleUp(base[0],base[1],pairs[0].apex);
       const s1First=firstUp?'RX':'XR';
-      const first=(anyonKind==='s1-bent')?s1First:(s1First==='RX'?'XR':'RX');
+      const first=(anyonKind==='s1-bent'||anyonKind==='s1')?s1First:(s1First==='RX'?'XR':'RX');
       const gateOrder=new Map(uniqueBase.map((q,i)=>[q,i%2===0?first:(first==='XR'?'RX':'XR')]));
       return {xIds:[...xSet],pairs,gateOrder,corners:[...corners],closed};
     }
@@ -2280,7 +2287,7 @@ def build_interactive_lattice_html(lattice) -> str:
         return [...all].filter(id=>canPlaceSOnQubit(id));
       }
       const last=sBasePath[sBasePath.length-1];
-      if (isBentSGuide()) {
+      if (isAcuteSGuide()) {
         if (sBasePath.length>=6 && sBasePath[0]===last)return [];
         return (sSiteNeighbors.get(last)||[]).filter(id=>canPlaceSOnQubit(id) &&
           !!sAcuteExtension(sBasePath,id));
@@ -2296,7 +2303,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function buildSSpine(base) {
-      if(isBentSGuide())return buildBentSSpine(base);
+      if(isAcuteSGuide())return buildBentSSpine(base);
       if (base.length<2) return {xIds:[],pairs:[],gateOrder:new Map()};
       const xIds=new Set(base),gateOrder=new Map(),pairs=[];
       for (let i=0;i<base.length-1;i++) {
@@ -2316,7 +2323,7 @@ def build_interactive_lattice_html(lattice) -> str:
         // DOWN swaps RX and XR. This is the sole generator used by both
         // the main editor and the microscopic R workbench.
         const string1First = orientedUp ? 'RX' : 'XR';
-        const firstOrder = (anyonKind==='s1' || anyonKind==='s1-manual') ? string1First
+        const firstOrder = (anyonKind==='s1-legacy' || anyonKind==='s1-manual') ? string1First
           : (string1First==='RX' ? 'XR' : 'RX');
         const nextOrder=firstOrder==='XR'?'RX':'XR';
         for (const [q,order] of [[base[i],firstOrder],[base[i+1],nextOrder]]) {
@@ -2348,6 +2355,29 @@ def build_interactive_lattice_html(lattice) -> str:
       return pairs;
     }
 
+    // Fixed cyclic CZ decoration for the MAIN s1/s2 choices (no GF(2)).
+    // Read the entire directed spine, including X-free acute-corner vertices.
+    // Use the qubits' ACTUAL lattice colours; this need not remain a simple
+    // RGB cycle across a bend (q343 Blue -> q311 Red in the reference path).
+    // For each site, connect CZ to EVERY LATER spine site of the same colour
+    // or the NEXT colour in the fixed cycle Red -> Blue -> Green -> Red.
+    // It is important to include all later matches, not only the closest:
+    // nearest-only connections leave bulk A_s=0 at multiple interior stars.
+    function cyclicSDecorations(built) {
+      const spine=[...built.gateOrder.keys()];
+      const nextColor={Red:'Blue', Blue:'Green', Green:'Red'};
+      const result=[];
+      for(let i=0;i<spine.length;i++) {
+        const c=siteById.get(spine[i])?.colorName;
+        if(!c||!nextColor[c])throw Error('Missing spine colour at q'+spine[i]);
+        for(let j=i+1;j<spine.length;j++) {
+          const d=siteById.get(spine[j])?.colorName;
+          if(d===c||d===nextColor[c])result.push([spine[i],spine[j]]);
+        }
+      }
+      return result;
+    }
+
     // Joint three-colour CZ search for the original s1/s2.
     // Every CZ joins TWO X sites selected on the physical ribbon, with no
     // distance restriction.  This differs from merely concatenating three
@@ -2360,6 +2390,7 @@ def build_interactive_lattice_html(lattice) -> str:
     // held fixed.  A star touching an odd number of R sites is classified
     // as an endpoint-region star and is not required to be +1.
     function compileSDecorations(built) {
+      if (isCyclicSGuide()) return cyclicSDecorations(built);
       if (isManualSGuide()) return manualSDecorations(built);
       const xs=built.xIds;
       if (!xs.length) return [];
@@ -2571,7 +2602,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const events = [];
       const origin = source==="guided-s" ? {source,guideId:sGuideId} : {source};
       const add = (type,qubits) => events.push({type,qubits:[...qubits],...origin});
-      if (isManualSGuide() || isBentSGuide()) {
+      if (isManualSGuide() || isAcuteSGuide()) {
         // X R = R† X in this app's phase convention. Thus the original local
         // XR/RX assignment gives R†/R, respectively, after the X layer.
         for (const q of built.xIds) add("X",[q]);
@@ -2751,6 +2782,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if(!isSGuide())return {ok:true,message:''};
       const label=anyonName();
       if(sBasePath.length<2)return {ok:true,message:`${label}: no finished ribbon to project.`};
+      if(isCyclicSGuide()&&sBasePath.length<3)return {ok:false,message:`${label}: extend to at least three spine vertices before finishing. The two-site prefix cannot satisfy both endpoint projections.`};
       if(isBentSGuide()) {
         const closed=sBasePath.at(-1)===sBasePath[0] && sBasePath.length>=6;
         const present=[...operationLog];
@@ -2768,6 +2800,43 @@ def build_interactive_lattice_html(lattice) -> str:
           startNext:sBasePath[1],endPrev:sBasePath.at(-2),
           startStarId:null,endStarId:null,startStarIds:[],endStarIds:[],closed});
         return {ok:true,message:`${closed?'Closed loop':'Open bent ribbon'} completed. ${res}`};
+      }
+      // Main cyclic s1/s2: verify the fixed pattern, NOT a post-hoc CZ solve.
+      // On a closed loop all stars must already be +1 and all Bt unexcited;
+      // there are no endpoints to project. An invalid loop is reported as
+      // invalid, never silently repaired with hidden CZs or projectors.
+      if(isCyclicSGuide()) {
+        const completed=buildBentSSpine(sBasePath);
+        const isolatedEvents=sCompiledEvents(completed,sAutoCZ);
+        const isolatedFlux=sTriangleSyndrome(isolatedEvents);
+        const isolatedClean=new Set(sCleanStarIds(isolatedEvents));
+        const exact=getMainExactEngine(),state=exact.run(isolatedEvents);
+        if(state.dead)return {ok:false,message:`${label}: zero-norm cyclic preparation.`};
+        const near=new Set([
+          ...sStarsNearSite(sBasePath[0]),
+          ...sStarsNearSite(sBasePath.at(-1))
+        ].map(st=>st.id));
+        const failing=starData.filter(st=>isolatedClean.has(st.id) &&
+          exact.starExpectation(state,st.id)<1-1e-7);
+        const bulk=failing.filter(st=>!near.has(st.id));
+        if(bulk.length)return {ok:false,message:
+          `${label}: fixed RGB cyclic CZ pattern leaves nontrivial middle stars `+
+          `${bulk.map(st=>'A'+st.id).join(', ')}; no projector added. `+
+          `Use another path or revise the decoration explicitly.`};
+        if(completed.closed) {
+          if(isolatedFlux.size||failing.length)return {ok:false,message:
+            `${label}: closed-loop audit FAILED: ${isolatedFlux.size} B_t=-1 triangles and `+
+            `${failing.length} nontrivial A_s stars `+
+            `(${failing.map(st=>'A'+st.id).join(', ')}). No P+ was added; `+
+            `closing a loop is not automatically a valid semion operator.`};
+          pushHistory(`finishing clean cyclic ${label} loop`);
+          sFinishedRibbons.push({guideId:sGuideId,kind:anyonKind,
+            start:sBasePath[0],end:sBasePath.at(-1),
+            startNext:sBasePath[1],endPrev:sBasePath.at(-2),
+            startStarId:null,endStarId:null,startStarIds:[],endStarIds:[],closed:true});
+          return {ok:true,message:`${label}: closed loop validated with `+
+            `${sAutoCZ.length} fixed cyclic CZs, all A_s=+1, all B_t=+1; no projectors needed.`};
+        }
       }
       const join=sJoinedInterface();
       if(join&&!join.ok)return {ok:false,message:join.note};
@@ -2850,7 +2919,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function handleSAnyonQubit(siteId) {
-      const plan=isBentSGuide()&&sBasePath.length ? sAcuteExtension(sBasePath,siteId):null;
+      const plan=isAcuteSGuide()&&sBasePath.length ? sAcuteExtension(sBasePath,siteId):null;
       const nextBase=plan?plan.path:[...sBasePath,siteId];
       const built=buildSSpine(nextBase);
       if(!built){setStatus(`${anyonName()}: invalid step; bent ribbons require paired 60° turns, no obtuse bends, and alternating rotations.`);return false;}
@@ -2871,11 +2940,11 @@ def build_interactive_lattice_html(lattice) -> str:
       for(const ev of nextEvents)ev.id=nextOperationId++;
       operationLog=[...previous,...nextEvents];
       const join=sJoinedInterface();
-      sInterfaceStatus=isBentSGuide()?(pendingCZ?
+      sInterfaceStatus=isAcuteSGuide()?(pendingCZ?
         `Provisional CZ: the incomplete spine has no global solution yet; last valid dressing retained. Extend/close the loop to re-solve. No projectors.`:
         (plan?.auto!==null&&plan?.auto!==undefined?
-        `Acute turn: q${siteId} automatically continued to q${plan.auto}; both corner sites are R-only. No projectors.`:
-        (built.closed?'Closed path: no projectors.':''))):
+        `Acute turn: q${siteId} automatically continued to q${plan.auto}; both corner sites are R-only. ${isCyclicSGuide()?'RGB CZ pattern; endpoint P+ on Finish.':'No projectors.'}`:
+        (built.closed?`Closed path: ${isCyclicSGuide()?'audit without endpoint projectors':'no projectors'}.`:'' ))):
         (join?(join.ok?
         `Connected to ${join.prior.kind} at q${join.old}; X correction and local P+ will be applied on Finish.`:join.note):"");
       czPairs=operationLog.filter(ev=>ev.type==="CZ").map(ev=>[...ev.qubits]);
@@ -2952,7 +3021,7 @@ def build_interactive_lattice_html(lattice) -> str:
         setStatus(options.length ? `${anyonName()}: click a gold diamond between paired qubits. Choose the shared ribbon, not two independent paths.${isFGuide() ? " The first-colour Z string is appended last." : ""}`
           : `${anyonName()}: no complete interior paired bonds are available for this path. Increase the lattice size or choose another location.`);
       } else if (isSGuide()) {
-        setStatus(options.length ? `${anyonName()}: select a highlighted start, including qubits on earlier X/XR/RX strings. Extend horizontally or diagonally; overlapping gates accumulate. ${isBentSGuide()?'60° acute turns auto-append the next site; R-only corners and joint CZ solving, NO projectors.':isManualSGuide()?'The guide applies X, then R/R†, then the manual CZ pattern.':'XR/RX, tip X, and joint CZ dressing are automatic.'}`
+        setStatus(options.length ? `${anyonName()}: select a highlighted start, including qubits on earlier X/XR/RX strings. Extend horizontally or diagonally; overlapping gates accumulate. ${isCyclicSGuide()?'60° acute turns auto-append the next site; R-only corners, deterministic RGB cyclic CZs, and endpoint P+ on Finish.':isBentSGuide()?'Legacy 60° acute turns auto-append next site; R-only corners and GF(2) CZ solving, NO projectors.':isManualSGuide()?'The guide applies X, then R/R†, then the manual CZ pattern.':'XR/RX, tip X, and joint CZ dressing are automatic.'}`
           : `${anyonName()}: no interior straight Kagome line is available.`);
       } else if (isSingleMagneticGuide()) {
         setStatus(options.length
@@ -3048,8 +3117,8 @@ def build_interactive_lattice_html(lattice) -> str:
       const pathText=anyonQubits.join(" → ");
       if (isSGuide()) {
         const connection=sInterfaceStatus ? ` ${sInterfaceStatus}` : "";
-        setStatus(isBentSGuide()?
-          `${anyonName()}: ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} CZ. NO projectors. ${connection} ${next.length} acute/straight extension(s) available.`:
+        setStatus(isAcuteSGuide()?
+          `${anyonName()}: ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} ${isCyclicSGuide()?'cyclic':'solved'} CZ. ${isCyclicSGuide()?'Finish audits middle stars and projects only nontrivial clean endpoints.':'NO projectors.'} ${connection} ${next.length} acute/straight extension(s) available.`:
           `${anyonName()} (${sDirectionLabel()}): ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} CZ. On Finish: first clear interface B_t with local X (when joined), then P+ every clean star near the start/interface and final endpoint.${connection} ${next.length} extension(s) available.`);
       } else if (isMultiElectricGuide()) {
         const components=eMultiColors.map(color=>`${color}: ${eMultiPaths[color].qubits.length} Z`).join(' · ');
@@ -6560,7 +6629,10 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function rMakeRibbon(path,kind) {
       const was=anyonKind; const saved= rCompiling;
-      anyonKind=kind;rCompiling=true;
+      // This workbench uses its established legacy straight-string
+      // calibration. The new main s1/s2 cyclic-bend tools do not silently
+      // change the historical exchange protocol or its endpoint checks.
+      anyonKind=kind==='s1'?'s1-legacy':kind==='s2'?'s2-legacy':kind;rCompiling=true;
       try {
         const built=buildSSpine(path);
         if(!built||!built.xIds.length)return null;
