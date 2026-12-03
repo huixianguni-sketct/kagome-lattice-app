@@ -550,6 +550,10 @@ def build_interactive_lattice_html(lattice) -> str:
     .expectation-equation { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 9px; overflow-wrap: anywhere; }
     .expectation-qubits { font-size: 11px; overflow-wrap: anywhere; color: #475569; }
     .expectation-note { color: #64748b; font-size: 11px; }
+    .calculation-working {margin:12px 0;}
+    .calculation-working h4 {margin:12px 0 6px;}
+    .calculation-working pre, .expectation-panel pre {max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:white;padding:9px;border:1px solid #e2e8f0;border-radius:5px;}
+    .ip-term-working {border-top:1px solid #e2e8f0;padding-top:8px;}
     .projection-entry { border-bottom: 1px solid #e2e8f0; padding: 8px 0; }
     .projection-entry:last-child { border-bottom: none; }
     .projection-plus { color: #1d4ed8; font-weight: 700; }
@@ -704,6 +708,10 @@ def build_interactive_lattice_html(lattice) -> str:
         <option value="f_RG">f_RG (m_RG with red Z string)</option>
         <option value="s1">s1 (straight: horizontal / diagonal)</option>
         <option value="s2">s2 (mirror: horizontal / diagonal)</option>
+        <option value="s1-bent">s1 (acute bends, no projectors)</option>
+        <option value="s2-bent">s2 (acute bends, no projectors)</option>
+        <option value="s1-manual">s1 (manual CZ)</option>
+        <option value="s2-manual">s2 (manual CZ)</option>
       </select>
       <span class="anyon-hint" id="anyon-hint">Choose an anyon, then click a highlighted qubit.</span>
       <span class="anyon-summary" id="anyon-summary"></span>
@@ -737,8 +745,9 @@ def build_interactive_lattice_html(lattice) -> str:
       <button class="btn action" id="zoom-btn">Zoom</button>
       <button class="btn action" id="save-btn">Save PNG</button>
       <input class="state-name-input" id="state-name-input" type="text" maxlength="100"
-        placeholder="Name your state" aria-label="Name for saved state" />
+        placeholder="State or operator name" aria-label="State or operator name" />
       <button class="btn action" id="save-state-btn" title="Store the named state in the in-app library (use Export to download JSON)">Save state</button>
+      <button type="button" class="btn action" id="save-as-operator-btn" title="Save the gates currently on the Playground as a named operator for Calculation">Save as operator</button>
       <select class="playground-state-select" id="playground-state-select" aria-label="Choose a saved state to edit or create a new state">
         <option value="__NEW__">Create a new state…</option>
       </select>
@@ -803,6 +812,8 @@ def build_interactive_lattice_html(lattice) -> str:
         <option value="">Select s1 or s2…</option>
         <option value="s1">s1</option>
         <option value="s2">s2</option>
+        <option value="s1-manual">s1 (manual CZ)</option>
+        <option value="s2-manual">s2 (manual CZ)</option>
       </select>
       <span class="anyon-hint">Shows the independent Kawagoe–Levin T-junction protocol below.</span>
     </div>
@@ -852,7 +863,7 @@ def build_interactive_lattice_html(lattice) -> str:
             <input id="r-edit-stars" placeholder="e.g. 5, 8, 9" aria-label="Interface projected star IDs"/>
             <button class="btn" id="r-save-adjust" disabled>Apply to this movement (both processes)</button>
           </details>
-          <p class="r-caveat">The calculation uses the exact chronological X/R/CZ gates and ordered P=(I+A)/2 projectors. It does not presuppose that s1 or s2 is a semion. The symbolic engine preserves complex phases and normalizes every successful projection without enumerating 2^N amplitudes. The finite-open-patch reference state is unchanged.</p>
+          <p class="r-caveat">The calculation uses the exact chronological X, R, R† and CZ gates and ordered P=(I+A)/2 projectors. It does not presuppose that s1 or s2 is a semion. The symbolic engine preserves complex phases and normalizes every successful projection without enumerating 2^N amplitudes. The finite-open-patch reference state is unchanged.</p>
         </aside>
       </div>
     </section>
@@ -1097,7 +1108,7 @@ def build_interactive_lattice_html(lattice) -> str:
     // f = corresponding complete m ribbon, followed chronologically by Z on
     // its selected (first) colour. The f-specific dressing does not change m.
     let fZQubits = [];
-    let sBasePath = [];       // clicked straight-line spine qubits, ordered
+    let sBasePath = [];       // directed spine; acute-bend turns insert one automatic site
     let sGuidedX = [];        // all physical X qubits, including triangle tips
     let sAutoCZ = [];         // compiled three-colour magnetic decorations
     let sGuideId = null;
@@ -1461,7 +1472,7 @@ def build_interactive_lattice_html(lattice) -> str:
       sCandidateCache = null;
       mOptionCache = null;
       anyonSelect.value = anyonKind
-        ? (anyonKind === "s1" || anyonKind === "s2"
+        ? (isSGuide()
           ? anyonKind : ((anyonKind === "m2" || anyonKind === "f2")
             ? `${anyonKind === "f2" ? "f" : "m"}_${mPairColors.map(c => c[0]).join("")}`
             : ((anyonKind === "e2" || anyonKind === "e3")
@@ -1495,6 +1506,9 @@ def build_interactive_lattice_html(lattice) -> str:
     // ---------------------------------------------------------------
     // Electric and magnetic string guidance, with open boundaries.
     // ---------------------------------------------------------------
+    function isManualSGuide(kind=anyonKind) { return kind==='s1-manual' || kind==='s2-manual'; }
+    function isBentSGuide(kind=anyonKind) { return kind==='s1-bent' || kind==='s2-bent'; }
+    function isSGuide(kind=anyonKind) { return kind==='s1' || kind==='s2' || isManualSGuide(kind) || isBentSGuide(kind); }
     function isMultiElectricGuide() { return anyonKind === "e2" || anyonKind === "e3"; }
     function isSingleMagneticGuide() { return anyonKind === "m" || anyonKind === "f"; }
     function isPairMagneticGuide() { return anyonKind === "m2" || anyonKind === "f2"; }
@@ -1505,7 +1519,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (isPairMagneticGuide())
         return `${anyonKind === "f2" ? "f" : "m"}_${mPairColors.map(c => c[0]).join("")}`;
       if (isMultiElectricGuide()) return `e_${eMultiColors.map(c => c[0]).join("")}`;
-      if (anyonKind === "s1" || anyonKind === "s2") return anyonKind;
+      if (isSGuide()) return isManualSGuide() ? `${anyonKind.slice(0, 2)} (manual CZ)` : isBentSGuide() ? `${anyonKind.slice(0,2)} (acute bends)` : anyonKind;
       return `${anyonKind}_${anyonColor[0]}`;
     }
 
@@ -1517,6 +1531,10 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function sDirectionLabel() {
       if (sBasePath.length < 2) return "choose horizontal or diagonal";
+      if (isBentSGuide()) {
+        const g=sAcuteBendGeometry(sBasePath);
+        return `${g?.corners.length/2||0} acute bend(s)${sBasePath.length>3 && sBasePath.at(-1)===sBasePath[0]?' · closed loop':''}`;
+      }
       const [dx,dy]=sStepVector(sBasePath[0],sBasePath[1]);
       if (Math.abs(dy)<1e-5) return "horizontal";
       // Direction is described left-to-right regardless of click order.
@@ -1525,7 +1543,8 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function updateAnyonSummary() {
       // Finishing is explicit, and switching to another tool also finishes.
-      finishSBtn.hidden = !(anyonKind === "s1" || anyonKind === "s2") || sBasePath.length < 2;
+      finishSBtn.hidden = !isSGuide() || sBasePath.length < 2;
+      finishSBtn.textContent = isBentSGuide() ? 'Finish (no projectors)' : 'Finish s string';
       if (!anyonKind) {
         anyonHint.textContent = "Choose an anyon, then click a highlighted qubit.";
         anyonSummary.textContent = "";
@@ -1543,11 +1562,15 @@ def build_interactive_lattice_html(lattice) -> str:
           ? `${second}: CZ → X; then ${first}: CZ → X`
           : `${first}: CZ → X; then ${second}: CZ → X`;
         anyonSummary.textContent = `${n} X per colour · ${countCZ} CZ · ${magneticOrder}${isFGuide() ? `; then ${fZQubits.length} ${first} Z` : ""}`;
-      } else if (anyonKind === "s1" || anyonKind === "s2") {
-        anyonHint.textContent = "Finish each s ribbon to project its endpoints. At a joined interface, local X corrections are checked after the new ribbon and before the interface P+.";
+      } else if (isSGuide()) {
+        anyonHint.textContent = isBentSGuide()
+          ? "Acute turns only: select the first corner step (60°); the second 60° step is added automatically. Both corner sites carry R/R† but NO X. Joint CZ solving includes those sites. No P+ is added."
+          : isManualSGuide()
+          ? "Read the spine in the red → blue → green cycle. Blue joins all later colours, green joins later green/red, and red joins later red. Click Finish for endpoint projections."
+          : "Finish each s ribbon to project its endpoints. At a joined interface, local X corrections are checked after the new ribbon and before the interface P+.";
         anyonSummary.textContent = sBasePath.length < 2
           ? (sBasePath.length ? "Select direction from the highlighted neighbors" : "Up/down triangles: mirrored XR ↔ RX")
-          : `${sBasePath.length} spine · ${sDirectionLabel()} · ${sGuidedX.length} X · ${sBasePath.length} R · ${sAutoCZ.length} CZ · endpoint P+ pending until Finish`;
+          : `${sBasePath.length} spine · ${sDirectionLabel()} · ${sGuidedX.length} X · ${sBasePath.length>1&&sBasePath[0]===sBasePath.at(-1)?sBasePath.length-1:sBasePath.length} ${isManualSGuide()||isBentSGuide()?'R/R†':'R'} · ${sAutoCZ.length} CZ · ${isBentSGuide()?'NO projectors':'endpoint P+ pending until Finish'}`;
       } else if (isMultiElectricGuide()) {
         anyonHint.textContent = "Build each coloured Z string by clicking highlighted qubits of that colour. Each colour has its own extendable path; previously placed gates may overlap.";
         const lengths=eMultiColors.map(color=>`${color}: ${(eMultiPaths[color]?.qubits || []).length} Z`);
@@ -2126,8 +2149,8 @@ def build_interactive_lattice_html(lattice) -> str:
     // user-named "s1" (and vice versa) without changing ribbon topology.
     // Reversing travel reverses endpoint order AND orientation, so physical
     // XR/RX assignments remain unchanged on a reversed directed path.
-    // The third triangle vertex receives X only.  All CZ gates remain a
-    // jointly optimized three-colour decoration applied first.
+    // The third triangle vertex receives X only. The original construction
+    // applies its optimized CZs first. Manual variants apply their CZs last.
     // ------------------------------------------------------------------
     const sStraightNeighbors = new Map();
     const sSiteNeighbors = new Map(siteData.map(s => [s.id, []]));
@@ -2167,6 +2190,81 @@ def build_interactive_lattice_html(lattice) -> str:
       const u=sStepVector(a[0],a[1]),v=sStepVector(b[0],b[1]);
       return Math.abs(u[0]-v[0])<1e-5 && Math.abs(u[1]-v[1])<1e-5;
     }
+    // A bend is a pair of consecutive 60-degree direction changes of the
+    // SAME handedness.  The two intermediate spine vertices are R-only:
+    // q342 -> q343 -> q311 -> q309 has corner sites 343 and 311.
+    // A lone 60-degree turn or a 120-degree direction change is forbidden.
+    function sTurnSign(a,b,c) {
+      const [ux,uy]=sStepVector(a,b),[vx,vy]=sStepVector(b,c);
+      const dot=ux*vx+uy*vy, cross=ux*vy-uy*vx;
+      if (Math.abs(cross)<1e-6 && dot>0.999) return 0;
+      if (Math.abs(dot-0.5)<1e-6 && Math.abs(Math.abs(cross)-Math.sqrt(3)/2)<1e-6)
+        return cross>0?1:-1;
+      return null;
+    }
+    function sAcuteBendGeometry(path) {
+      const corners=[];
+      for(let i=1;i<path.length-1;) {
+        const turn=sTurnSign(path[i-1],path[i],path[i+1]);
+        if(turn===null)return null;
+        if(turn===0){i++;continue;}
+        if(i+2>=path.length)return null;
+        if(sTurnSign(path[i],path[i+1],path[i+2])!==turn)return null;
+        corners.push(i,i+1);i+=2;
+      }
+      return {corners};
+    }
+    function sAcuteExtension(path,next) {
+      if(!sStraightNeighbors.has(pairKey(path.at(-1),next)))return null;
+      const closing=path.length>=6 && next===path[0];
+      if(path.includes(next)&&!closing)return null;
+      if(path.length<2)return {path:[...path,next],auto:null};
+      const turn=sTurnSign(path.at(-2),path.at(-1),next);
+      if(turn===null)return null;
+      if(turn===0){
+        const proposed=[...path,next];
+        return sAcuteBendGeometry(proposed)?{path:proposed,auto:null}:null;
+      }
+      // At an acute turn, automatically append the unique adjacent qubit
+      // giving a second 60-degree turn with the SAME orientation.
+      const possibilities=(sSiteNeighbors.get(next)||[]).filter(q=>
+        sStraightNeighbors.has(pairKey(next,q)) &&
+        sTurnSign(path.at(-1),next,q)===turn &&
+        (!path.includes(q) || (q===path[0] && path.length>=6)) &&
+        canPlaceSOnQubit(q));
+      if(possibilities.length!==1)return null;
+      const auto=possibilities[0],proposed=[...path,next,auto];
+      if(new Set(proposed.slice(0,-1)).size!==proposed.length-1 &&
+         !(auto===path[0] && new Set(proposed.slice(0,-1)).size===proposed.length-1))return null;
+      return sAcuteBendGeometry(proposed)?{path:proposed,auto}:null;
+    }
+    function buildBentSSpine(base) {
+      if(base.length<2)return {xIds:[],pairs:[],gateOrder:new Map(),corners:[],closed:false};
+      const geom=sAcuteBendGeometry(base);
+      if(!geom)return null;
+      const closed=base.length>=6 && base[0]===base.at(-1);
+      const uniqueBase=closed?base.slice(0,-1):base;
+      if(new Set(uniqueBase).size!==uniqueBase.length)return null;
+      const corners=new Set(geom.corners.map(i=>base[i]));
+      const xSet=new Set(uniqueBase.filter(q=>!corners.has(q)));
+      const pairs=[];
+      for(let i=0;i<base.length-1;i++) {
+        const tri=sStraightNeighbors.get(pairKey(base[i],base[i+1]));
+        if(!tri)return null;
+        if(xSet.has(tri.apex))xSet.delete(tri.apex);
+        else xSet.add(tri.apex);
+        pairs.push(tri);
+      }
+      // Use the first triangle to anchor chirality; then alternate along the
+      // spine, INCLUDING the two R-only corner vertices. This exactly
+      // reproduces the R/Rdag assignments in the uploaded bent example.
+      const firstUp=sDirectedTriangleUp(base[0],base[1],pairs[0].apex);
+      const s1First=firstUp?'RX':'XR';
+      const first=(anyonKind==='s1-bent')?s1First:(s1First==='RX'?'XR':'RX');
+      const gateOrder=new Map(uniqueBase.map((q,i)=>[q,i%2===0?first:(first==='XR'?'RX':'XR')]));
+      return {xIds:[...xSet],pairs,gateOrder,corners:[...corners],closed};
+    }
+
     // Three-colour s/sbar ribbons may also cross any existing X/Z/R/CZ
     // construction. Restrict new paths by their geometry and the current
     // spine, not by gates that were placed by earlier anyon constructions.
@@ -2182,10 +2280,14 @@ def build_interactive_lattice_html(lattice) -> str:
         return [...all].filter(id=>canPlaceSOnQubit(id));
       }
       const last=sBasePath[sBasePath.length-1];
+      if (isBentSGuide()) {
+        if (sBasePath.length>=6 && sBasePath[0]===last)return [];
+        return (sSiteNeighbors.get(last)||[]).filter(id=>canPlaceSOnQubit(id) &&
+          !!sAcuteExtension(sBasePath,id));
+      }
       return (sSiteNeighbors.get(last)||[]).filter(id=>{
         if (sBasePath.includes(id) || !canPlaceSOnQubit(id)) return false;
         if (!sStraightNeighbors.has(pairKey(last,id))) return false;
-        // After the second click, there can be no bending or reversing.
         if (sBasePath.length>=2 && !sSameVector(
           [sBasePath[sBasePath.length-2],last],[last,id]
         )) return false;
@@ -2194,6 +2296,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function buildSSpine(base) {
+      if(isBentSGuide())return buildBentSSpine(base);
       if (base.length<2) return {xIds:[],pairs:[],gateOrder:new Map()};
       const xIds=new Set(base),gateOrder=new Map(),pairs=[];
       for (let i=0;i<base.length-1;i++) {
@@ -2213,7 +2316,7 @@ def build_interactive_lattice_html(lattice) -> str:
         // DOWN swaps RX and XR. This is the sole generator used by both
         // the main editor and the microscopic R workbench.
         const string1First = orientedUp ? 'RX' : 'XR';
-        const firstOrder = anyonKind==='s1' ? string1First
+        const firstOrder = (anyonKind==='s1' || anyonKind==='s1-manual') ? string1First
           : (string1First==='RX' ? 'XR' : 'RX');
         const nextOrder=firstOrder==='XR'?'RX':'XR';
         for (const [q,order] of [[base[i],firstOrder],[base[i+1],nextOrder]]) {
@@ -2224,7 +2327,28 @@ def build_interactive_lattice_html(lattice) -> str:
       return {xIds:[...xIds],pairs,gateOrder};
     }
 
-    // Joint three-colour CZ search for s1/s2.
+    // Both saved manual spines follow the Red → Blue → Green cycle. Use that
+    // orientation for the CZ layer on every arm, including a reverse traversal.
+    // The local rotations still come from the geometric XR/RX assignments.
+    function manualSDecorations(built) {
+      const rank = {Red:0, Green:1, Blue:2};
+      const spine = [...built.gateOrder.keys()];
+      if (spine.length<2) return [];
+      const nextColor = {Red:"Blue", Blue:"Green", Green:"Red"};
+      if (nextColor[siteById.get(spine[0]).colorName]!==siteById.get(spine[1]).colorName)
+        spine.reverse();
+      const pairs = [];
+      for (let i=0; i<spine.length; i++) {
+        const first = rank[siteById.get(spine[i]).colorName];
+        for (let j=i+1; j<spine.length; j++) {
+          if (first >= rank[siteById.get(spine[j]).colorName])
+            pairs.push([spine[i], spine[j]]);
+        }
+      }
+      return pairs;
+    }
+
+    // Joint three-colour CZ search for the original s1/s2.
     // Every CZ joins TWO X sites selected on the physical ribbon, with no
     // distance restriction.  This differs from merely concatenating three
     // separate single-colour m-string decorations.
@@ -2236,6 +2360,7 @@ def build_interactive_lattice_html(lattice) -> str:
     // held fixed.  A star touching an odd number of R sites is classified
     // as an endpoint-region star and is not required to be +1.
     function compileSDecorations(built) {
+      if (isManualSGuide()) return manualSDecorations(built);
       const xs=built.xIds;
       if (!xs.length) return [];
 
@@ -2245,7 +2370,13 @@ def build_interactive_lattice_html(lattice) -> str:
       if (built.gateOrder.size < 3) return [];
 
       const localEvents=[];
-      for (const q of xs) {
+      if (isBentSGuide()) {
+        // Bent examples: all physical X first, R/Rdag on *every* spine
+        // vertex including the two X-free corners, and CZ last.
+        for(const q of xs)localEvents.push({type:'X',q});
+        for(const [q,order] of built.gateOrder)
+          localEvents.push({type:order==='XR'?'Rdag':'R',q});
+      } else for (const q of xs) {
         const order=built.gateOrder.get(q);
         if (order==="XR") {
           localEvents.push({type:"R",q});
@@ -2276,9 +2407,9 @@ def build_interactive_lattice_html(lattice) -> str:
         let zMask=0n, phase=0;
         for (let j=localEvents.length-1;j>=0;j--) {
           const ev=localEvents[j], q=ev.q;
-          if (ev.type==="R" && tips.has(q)) {
+          if ((ev.type==="R" || ev.type==="Rdag") && tips.has(q)) {
             zMask ^= qubitBit(q);
-            phase=(phase+1)%4;
+            phase=(phase+(ev.type==='R'?1:3))%4;
           } else if (ev.type==="X") {
             if ((zMask & qubitBit(q))!==0n) phase=(phase+2)%4;
             if (ringIndex.has(q)) {
@@ -2298,7 +2429,11 @@ def build_interactive_lattice_html(lattice) -> str:
       if (target===0n) return [];
 
       const columns=[];
-      const ordered=[...xs].sort((a,b)=>a-b);
+      // At an acute corner the R-only sites can be indispensable CZ
+      // endpoints. Restricting both ends to X sites makes the reference
+      // 343 -> 311 bend *unsatisfiable* over GF(2).
+      const ordered=[...(isBentSGuide()?new Set([...xs,...phaseSites]):new Set(xs))].sort((a,b)=>a-b);
+      const bentX=new Set(xs);
       for (let i=0;i<ordered.length;i++) {
         const a=ordered[i];
         for (let j=i+1;j<ordered.length;j++) {
@@ -2311,11 +2446,17 @@ def build_interactive_lattice_html(lattice) -> str:
             if (shift!==undefined) {
               column ^= reducedZSingle.get(b)<<shift;
               if (intersectB.has(starId)) column ^= 1n<<(shift+signOffset);
+              // Bent CZs act AFTER X/R. Conjugating the induced Z through
+              // the prior X layer contributes (-1)^X on the other endpoint.
+              if (isBentSGuide() && bentX.has(b)) column ^= 1n<<(shift+signOffset);
             }
           }
           for (const starId of intersectB) {
             const shift=offsets.get(starId);
-            if (shift!==undefined) column ^= reducedZSingle.get(a)<<shift;
+            if (shift!==undefined) {
+              column ^= reducedZSingle.get(a)<<shift;
+              if (isBentSGuide() && bentX.has(a)) column ^= 1n<<(shift+signOffset);
+            }
           }
           if (column!==0n) {
             const sa=siteById.get(a),sb=siteById.get(b);
@@ -2426,17 +2567,24 @@ def build_interactive_lattice_html(lattice) -> str:
       return true;
     }
 
-    function sCompiledEvents(built,cz) {
-      const events = cz.map(qubits => ({type:"CZ",qubits:[...qubits],source:"guided-s",guideId:sGuideId}));
-      for (const q of built.xIds) {
-        const order = built.gateOrder.get(q);
-        if (order === "XR") {
-          events.push({type:"R",qubits:[q],source:"guided-s",guideId:sGuideId});
-          events.push({type:"X",qubits:[q],source:"guided-s",guideId:sGuideId});
-        } else if (order === "RX") {
-          events.push({type:"X",qubits:[q],source:"guided-s",guideId:sGuideId});
-          events.push({type:"R",qubits:[q],source:"guided-s",guideId:sGuideId});
-        } else events.push({type:"X",qubits:[q],source:"guided-s",guideId:sGuideId});
+    function sCompiledEvents(built,cz,source="guided-s") {
+      const events = [];
+      const origin = source==="guided-s" ? {source,guideId:sGuideId} : {source};
+      const add = (type,qubits) => events.push({type,qubits:[...qubits],...origin});
+      if (isManualSGuide() || isBentSGuide()) {
+        // X R = R† X in this app's phase convention. Thus the original local
+        // XR/RX assignment gives R†/R, respectively, after the X layer.
+        for (const q of built.xIds) add("X",[q]);
+        for (const [q,order] of built.gateOrder) add(order==="XR" ? "Rdag" : "R",[q]);
+        for (const pair of cz) add("CZ",pair);
+      } else {
+        for (const pair of cz) add("CZ",pair);
+        for (const q of built.xIds) {
+          const order = built.gateOrder.get(q);
+          if (order==="XR") add("R",[q]);
+          add("X",[q]);
+          if (order==="RX") add("R",[q]);
+        }
       }
       return events;
     }
@@ -2600,9 +2748,27 @@ def build_interactive_lattice_html(lattice) -> str:
     // At the NEW final endpoint, skip clean stars already in A_s=+1.
     // The whole finish operation is committed together in one Undo snapshot.
     function finishSString() {
-      if(anyonKind!=='s1'&&anyonKind!=='s2')return {ok:true,message:''};
+      if(!isSGuide())return {ok:true,message:''};
       const label=anyonName();
       if(sBasePath.length<2)return {ok:true,message:`${label}: no finished ribbon to project.`};
+      if(isBentSGuide()) {
+        const closed=sBasePath.at(-1)===sBasePath[0] && sBasePath.length>=6;
+        const present=[...operationLog];
+        const flux=sTriangleSyndrome(present);
+        const clean=new Set(sCleanStarIds(present));
+        const current=mainExactStateFor(present);
+        if(current.dead)return {ok:false,message:`${label}: zero-norm circuit. No projectors added.`};
+        const engine=getMainExactEngine();
+        const bad=starData.filter(st=>clean.has(st.id) && engine.starExpectation(current,st.id)<1-1e-7).map(st=>st.id);
+        const res=`${label}: ${sBasePath.length} path sites, ${sAutoCZ.length} CZ, ${flux.size} B_t=-1 triangles, ${bad.length} nontrivial flux-free A_s stars${bad.length?' ('+bad.slice(0,12).join(',')+')':''}. NO projectors added.`;
+        if(closed && (flux.size || bad.length))return {ok:false,message:`Closed-loop audit FAILED: ${res} Revise the path / CZ solution.`};
+        pushHistory(`finishing ${label} without projections`);
+        sFinishedRibbons.push({guideId:sGuideId,kind:anyonKind,
+          start:sBasePath[0],end:sBasePath.at(-1),
+          startNext:sBasePath[1],endPrev:sBasePath.at(-2),
+          startStarId:null,endStarId:null,startStarIds:[],endStarIds:[],closed});
+        return {ok:true,message:`${closed?'Closed loop':'Open bent ribbon'} completed. ${res}`};
+      }
       const join=sJoinedInterface();
       if(join&&!join.ok)return {ok:false,message:join.note};
       const additions=[],previewEvents=[...operationLog];
@@ -2684,11 +2850,18 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function handleSAnyonQubit(siteId) {
-      const nextBase=[...sBasePath,siteId];
+      const plan=isBentSGuide()&&sBasePath.length ? sAcuteExtension(sBasePath,siteId):null;
+      const nextBase=plan?plan.path:[...sBasePath,siteId];
       const built=buildSSpine(nextBase);
-      if(!built){setStatus(`${anyonName()}: this extension cannot form a straight, consistently oriented alternating triangle ribbon.`);return false;}
-      const cz=built.xIds.length?compileSDecorations(built):[];
-      if(cz===null){setStatus(`${anyonName()}: this extension cannot satisfy the joint bulk-star constraints with CZs restricted to ribbon qubits. Choose a different start or use Undo.`);return false;}
+      if(!built){setStatus(`${anyonName()}: invalid step; bent ribbons require paired 60° turns, no obtuse bends, and alternating rotations.`);return false;}
+      let cz=built.xIds.length?compileSDecorations(built):[];
+      // A partial path need not admit a *global* bulk-star solution yet.
+      // In particular, the second corner of a future closed loop can be
+      // temporarily inconsistent until the final edge seals the loop.
+      // Preserve its last valid decoration, and re-solve on every next click.
+      const pendingCZ=isBentSGuide() && cz===null;
+      if(pendingCZ) cz=sAutoCZ.map(pair=>[...pair]);
+      if(cz===null){setStatus(`${anyonName()}: no CZ dressing can satisfy the bulk-star constraints with the current X/rotation support. This turn was not applied.`);return false;}
       // Recompile only the current unprojected semion prefix.
       // Any previous s ribbons and their completed projectors remain.
       const previous=operationLog.filter(ev=>!(ev.source==="guided-s" && ev.guideId===sGuideId));
@@ -2698,8 +2871,13 @@ def build_interactive_lattice_html(lattice) -> str:
       for(const ev of nextEvents)ev.id=nextOperationId++;
       operationLog=[...previous,...nextEvents];
       const join=sJoinedInterface();
-      sInterfaceStatus=join?(join.ok?
-        `Connected to ${join.prior.kind} at q${join.old}; X correction and local P+ will be applied on Finish.`:join.note):"";
+      sInterfaceStatus=isBentSGuide()?(pendingCZ?
+        `Provisional CZ: the incomplete spine has no global solution yet; last valid dressing retained. Extend/close the loop to re-solve. No projectors.`:
+        (plan?.auto!==null&&plan?.auto!==undefined?
+        `Acute turn: q${siteId} automatically continued to q${plan.auto}; both corner sites are R-only. No projectors.`:
+        (built.closed?'Closed path: no projectors.':''))):
+        (join?(join.ok?
+        `Connected to ${join.prior.kind} at q${join.old}; X correction and local P+ will be applied on Finish.`:join.note):"");
       czPairs=operationLog.filter(ev=>ev.type==="CZ").map(ev=>[...ev.qubits]);
       for(const q of sGuidedX)syncVisibleLocalOp(q);
       sCandidateCache=null;
@@ -2711,7 +2889,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (isPairMagneticGuide()) return [...new Set([...availableMPairPlans().keys()]
         .flatMap(key => mPairBoard.rungs.get(key).qs))];
       if (isMultiElectricGuide()) return availableMultiEAnyonQubits();
-      if (anyonKind === "s1" || anyonKind === "s2") return availableSAnyonQubits();
+      if (isSGuide()) return availableSAnyonQubits();
       if (!anyonColor) return [];
       return isSingleMagneticGuide()
         ? [...availableMPlans().keys()]
@@ -2732,7 +2910,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function setAnyon(value) {
       let finishNote="";
-      if ((anyonKind==="s1" || anyonKind==="s2") && value!==anyonKind) {
+      if (isSGuide() && value!==anyonKind) {
         const finished=finishSString();
         if (!finished.ok) {
           anyonSelect.value=anyonKind;
@@ -2749,7 +2927,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const names = {R:"Red",G:"Green",B:"Blue"};
       anyonKind = validMultiE ? (multiEMatch[1].length===3?'e3':'e2') :
         (validPair ? (pairMatch[1]==="f" ? "f2" : "m2") :
-          ((value === "s1" || value === "s2") ? value : (match ? match[1] : null)));
+          (isSGuide(value) ? value : (match ? match[1] : null)));
       anyonColor=match ? names[match[2]]:null;
       eMultiColors=validMultiE ? [...multiEMatch[1]].map(c=>names[c]):[];
       eMultiPaths=Object.fromEntries(eMultiColors.map(c=>[c,{qubits:[],starPath:[]}]));
@@ -2760,7 +2938,7 @@ def build_interactive_lattice_html(lattice) -> str:
       anyonQubits=[];anyonStarPath=[];fZQubits=[];
       mTrianglePath=[];mAutoCZ=[];mOptionCache=null;
       sBasePath=[];sGuidedX=[];sAutoCZ=[];sCandidateCache=null;
-      sGuideId = (anyonKind === "s1" || anyonKind === "s2") ? nextSGuideId++ : null;
+      sGuideId = isSGuide() ? nextSGuideId++ : null;
       sInterfaceStatus = "";
       mGuideId = isSingleMagneticGuide() ? nextMGuideId++ : null;
       pendingCZ=null;
@@ -2773,8 +2951,8 @@ def build_interactive_lattice_html(lattice) -> str:
       if (isPairMagneticGuide()) {
         setStatus(options.length ? `${anyonName()}: click a gold diamond between paired qubits. Choose the shared ribbon, not two independent paths.${isFGuide() ? " The first-colour Z string is appended last." : ""}`
           : `${anyonName()}: no complete interior paired bonds are available for this path. Increase the lattice size or choose another location.`);
-      } else if (anyonKind==="s1" || anyonKind==="s2") {
-        setStatus(options.length ? `${anyonName()}: select a highlighted start, including qubits on earlier X/XR/RX strings. Extend horizontally or diagonally; overlapping gates accumulate. XR/RX, tip X, and joint CZ dressing are automatic.`
+      } else if (isSGuide()) {
+        setStatus(options.length ? `${anyonName()}: select a highlighted start, including qubits on earlier X/XR/RX strings. Extend horizontally or diagonally; overlapping gates accumulate. ${isBentSGuide()?'60° acute turns auto-append the next site; R-only corners and joint CZ solving, NO projectors.':isManualSGuide()?'The guide applies X, then R/R†, then the manual CZ pattern.':'XR/RX, tip X, and joint CZ dressing are automatic.'}`
           : `${anyonName()}: no interior straight Kagome line is available.`);
       } else if (isSingleMagneticGuide()) {
         setStatus(options.length
@@ -2861,16 +3039,18 @@ def build_interactive_lattice_html(lattice) -> str:
       }
       if (isSingleMagneticGuide()) handleMAnyonQubit(siteId);
       else if (isMultiElectricGuide()) handleMultiEAnyonQubit(siteId);
-      else if (anyonKind==="s1" || anyonKind==="s2") {
+      else if (isSGuide()) {
         if (!handleSAnyonQubit(siteId)) return;
       } else handleEAnyonQubit(siteId);
       updateAnyonSummary();
       render();
       const next=availableAnyonQubits();
       const pathText=anyonQubits.join(" → ");
-      if (anyonKind==="s1" || anyonKind==="s2") {
+      if (isSGuide()) {
         const connection=sInterfaceStatus ? ` ${sInterfaceStatus}` : "";
-        setStatus(`${anyonName()} (${sDirectionLabel()}): ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} CZ. On Finish: first clear interface B_t with local X (when joined), then P+ every clean star near the start/interface and final endpoint.${connection} ${next.length} extension(s) available.`);
+        setStatus(isBentSGuide()?
+          `${anyonName()}: ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} CZ. NO projectors. ${connection} ${next.length} acute/straight extension(s) available.`:
+          `${anyonName()} (${sDirectionLabel()}): ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} CZ. On Finish: first clear interface B_t with local X (when joined), then P+ every clean star near the start/interface and final endpoint.${connection} ${next.length} extension(s) available.`);
       } else if (isMultiElectricGuide()) {
         const components=eMultiColors.map(color=>`${color}: ${eMultiPaths[color].qubits.length} Z`).join(' · ');
         setStatus(`${anyonName()} composite e paths: ${components}. All Z gates remain chronological, including overlaps with earlier operations. ${next.length} highlighted extensions available.`);
@@ -3186,26 +3366,54 @@ def build_interactive_lattice_html(lattice) -> str:
         expectationContent.textContent="That star/triangle is outside the complete open-boundary set.";
         return;
       }
-      if (isStar && hasMainProjectors()) {
-        // U† A U is NOT sufficient after a non-unitary projector; use the
-        // normalized projected state from the exact symbolic engine instead.
+      const postselected=hasMainProjectors();
+      if (postselected) {
         try {
-          const engine=getMainExactEngine(), state=mainExactStateFor();
-          const value=starExpectation(obj);
+          const state=mainExactStateFor();
+          if(state.dead) {
+            expectationContent.innerHTML=`<strong>${obj.color} ${isStar?'star A':'triangle B'}<sub>${obj.id}</sub></strong>
+              <p class="expectation-result">Expectation undefined: the postselected state has zero norm.</p>
+              <details open class="calculation-working"><summary>Working</summary>
+              <p>K is the complete ordered circuit, including P± = (I ± Aₛ)/2.</p>
+              <div class="expectation-equation">⟨Ω|K† K|Ω⟩ = 0. The numerator is also 0; the normalized expectation is 0/0 and is undefined.</div>
+              ${ipProjectorDetails(state.projectionLog,'Current state')}</details>`;
+            return;
+          }
+        } catch(error) {
+          expectationContent.textContent=`Postselected expectation unavailable: ${error.message}`;
+          return;
+        }
+      }
+      if (isStar && postselected) {
+        // U† A U is NOT sufficient after a non-unitary projector; use the
+        // exact sandwich on COPIES of the state and restore its raw weight.
+        try {
+          const engine=getMainExactEngine(),state=mainExactStateFor();
           const raw=engine.copy(state);
-          if(!raw.dead)raw.logScale+=state.logSuccess/2;
+          raw.logScale+=state.logSuccess/2;
           const acted=engine.copy(raw);
-          if(!acted.dead)engine.applyStar(acted,obj.id);
-          const numerator=engine.innerExact(acted,raw,true),norm=engine.innerExact(raw,raw);
+          engine.applyStar(acted,obj.id);
+          const numerator=engine.innerExact(acted,raw,true);
+          const denominator={zero:false,power:state.logSuccess,phase8:0};
+          const normalized=numerator.zero?{zero:true,power:-Infinity,phase8:0}
+            :{zero:false,power:numerator.power-denominator.power,phase8:numerator.phase8};
+          const complex=rSymComplex(normalized);
+          if(Math.abs(complex.im)>1e-8)throw Error('Star expectation is not real.');
+          const value=complex.re;
           expectationContent.innerHTML = `<strong>${obj.color} star A<sub>${obj.id}</sub></strong>
             <p class="expectation-result">⟨A<sub>${obj.id}</sub>⟩ = ${formatMainValue(value)}</p>
-            <details open><summary>Working — exact postselected expectation</summary>
-            <p>K is the chronological preparation circuit including every projector P=(I±Aₛ)/2, without additional renormalization.</p>
-            <pre>${ipCircuitText(operationLog)}</pre>
-            <div class="expectation-equation">⟨A<sub>${obj.id}</sub>⟩ = ⟨Ω|K† A<sub>${obj.id}</sub> K|Ω⟩ / ⟨Ω|K†K|Ω⟩<br>
-            = ${ipExactHTML(numerator)} / ${ipExactHTML(norm)} = ${formatMainValue(value)}</div>
-            ${norm.zero?'<p>The state has zero norm; normalization is undefined.</p>':`<p>Exact contraction: ${numerator.zero?'zero contribution':`${numerator.freeVariables} free binary variables in the phase-polynomial sum`}.</p>`}
-            ${ipProjectorDetails(state.projectionLog,'Preparation')}</details>`;
+            <details open class="calculation-working"><summary>Working</summary>
+            <p>Let |φ⟩ = K|Ω⟩, where K includes every gate and P± = (I ± Aₛ)/2 in its original order.</p>
+            <div class="expectation-equation">⟨A<sub>${obj.id}</sub>⟩ = ⟨Ω|K† A<sub>${obj.id}</sub> K|Ω⟩ / ⟨Ω|K† K|Ω⟩</div>
+            <p>K, chronological application (first applied → last applied):</p><pre>${rEscape(ipCircuitText(operationLog))}</pre>
+            <p>Numerator = ${ipExactHTML(numerator)}; norm squared = ${ipExactHTML(denominator)}.</p>
+            <div class="expectation-equation">⟨A<sub>${obj.id}</sub>⟩ = (${ipExactHTML(numerator)}) / (${ipExactHTML(denominator)}) = <strong>${ipExactHTML(normalized)}</strong></div>
+            <h4>Numerator calculation</h4>
+            ${ipContractionWorkingHTML(numerator,`⟨Ω|K† A${obj.id} K|Ω⟩`)}
+            <h4>Normalization</h4>
+            ${ipProjectorDetails(state.projectionLog,'Current state')}
+            <p>The conditional probabilities multiply to ⟨Ω|K† K|Ω⟩ = ${ipExactHTML(denominator)}. Every projector’s 1/2 is retained in the numerator and norm.</p>
+            </details>`;
         } catch (error) {
           expectationContent.textContent = `Postselected star expectation unavailable: ${error.message}`;
         }
@@ -3214,7 +3422,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (isStar) {
         const calc=traceStarExpectation(obj);
         const triangleNames=calc.decomposition.triangles.map(id=>`B<sub>${id}</sub>`);
-        const steps=calc.steps.map(st=>`<li><strong>#${st.number} ${st.operator}(${st.qubits.join(", ")})</strong>: ${st.explanation}<div class="expectation-qubits">After: phase ${st.phase}; residual ${st.mask}</div></li>`).join("");
+        const steps=calc.steps.map(st=>`<li><strong>#${st.number} ${st.operator==='Rdag'?'R†':st.operator}(${st.qubits.join(", ")})</strong>: ${st.explanation}<div class="expectation-qubits">After: phase ${st.phase}; residual ${st.mask}</div></li>`).join("");
         const reduction=calc.inSpan
           ? `Q = ${triangleNames.length?triangleNames.join(" · "):"I"} (product of complete B<sub>t</sub>), hence ⟨Ω|Q|Ω⟩ = +1.`
           : `Q = ${triangleNames.length?triangleNames.join(" · ")+" · ":""}${zExpression(calc.decomposition.remainder)}. The remaining Z-string is not generated by the complete B<sub>t</sub> constraints. ${calc.witness?`It intersects the outer X-support of A<sub>${calc.witness.id}</sub> on an odd number of qubits, so {A<sub>${calc.witness.id}</sub>, Z(remainder)} = 0 and ⟨Ω|Q|Ω⟩ = 0.`:"The current open-boundary checker assigns ⟨Ω|Q|Ω⟩ = 0; no complete-star anticommutation witness was found, so this is a checker assumption rather than a proof."}`;
@@ -3223,7 +3431,7 @@ def build_interactive_lattice_html(lattice) -> str:
           <div class="expectation-qubits">Outer X tips: ${obj.x_qubits.join(", ")}<br>Inner CZ ring: ${obj.inner_qubits.join(" → ")} → ${obj.inner_qubits[0]}</div>
           <p>U is the ordered gate sequence (${operationLog.length} gates). Conjugate in <b>reverse chronological order</b>:</p>
           <div class="expectation-equation">U† A<sub>${obj.id}</sub> U = ${calc.phase} · A<sub>${obj.id}</sub> · Q<br>Q = ${zExpression(calc.mask)}</div>
-          <details open><summary>Gate-by-gate conjugation (${calc.steps.length} contributing; ${calc.unaffected} commuting)</summary>
+          <details open class="calculation-working"><summary>Working: gate-by-gate conjugation (${calc.steps.length} contributing; ${calc.unaffected} commuting)</summary>
           <ol class="expectation-steps">${steps||"<li>All applied gates commute with this star.</li>"}</ol></details>
           <p><strong>Triangle reduction:</strong> ${reduction}</p>
           <div class="expectation-equation">⟨Ω|U† A<sub>${obj.id}</sub> U|Ω⟩ = ${calc.phase} × ⟨Ω|Q|Ω⟩ = <b>${calc.value===1?"+1":(calc.value===-1?"−1":"0")}</b></div>
@@ -3232,13 +3440,20 @@ def build_interactive_lattice_html(lattice) -> str:
       } else {
         const calc=traceTriangleExpectation(obj);
         const items=calc.hits.map(hit=>`<li>Gate #${hit.number}: X<sub>${hit.q}</sub> anticommutes with B<sub>${obj.id}</sub> → sign flips.</li>`).join("");
+        const sign=calc.value===1?'+':'−';
+        const norm=postselected?{zero:false,power:mainExactStateFor().logSuccess,phase8:0}:null;
+        const numerator=norm?{...norm,phase8:calc.value===1?0:4}:null;
         expectationContent.innerHTML=`<strong>${obj.color} triangle B<sub>${obj.id}</sub></strong> · center (${obj.center.map(x=>x.toFixed(2)).join(", ")})
           ${expectationResultHTML(calc.value)}
           <div class="expectation-qubits">B<sub>${obj.id}</sub> = ${obj.qubits.map(q=>`Z<sub>${q}</sub>`).join(" · ")}</div>
-          <div class="expectation-equation">U† B<sub>${obj.id}</sub> U = (−1)<sup>${calc.hits.length}</sup> B<sub>${obj.id}</sub> = ${calc.value===1?"+":"−"}B<sub>${obj.id}</sub></div>
-          <details open><summary>Contributing gates (${calc.hits.length})</summary><ol class="expectation-steps">${items||"<li>No X gates on this triangle.</li>"}</ol></details>
-          <p>${calc.ignored} other gate${calc.ignored===1?"":"s"} commute with this B<sub>t</sub> (Z, R, R†, CZ, star projectors, or X on other qubits).</p>
-          <div class="expectation-equation">⟨Ω|U† B<sub>${obj.id}</sub> U|Ω⟩ = (−1)<sup>${calc.hits.length}</sup> = <b>${calc.value===1?"+1":"−1"}</b></div>`;
+          <div class="expectation-equation">${postselected
+            ? `K† B<sub>${obj.id}</sub> K = (−1)<sup>${calc.hits.length}</sup> K† K B<sub>${obj.id}</sub>`
+            : `U† B<sub>${obj.id}</sub> U = (−1)<sup>${calc.hits.length}</sup> B<sub>${obj.id}</sub> = ${sign}B<sub>${obj.id}</sub>`}</div>
+          <details open class="calculation-working"><summary>Working: contributing gates (${calc.hits.length})</summary><ol class="expectation-steps">${items||"<li>No X gates on this triangle.</li>"}</ol></details>
+          <p>${calc.ignored} other gate${calc.ignored===1?"":"s"} commute with this B<sub>t</sub> (Z, R, CZ, star projectors, or X on other qubits).</p>
+          <div class="expectation-equation">${postselected
+            ? `⟨B<sub>${obj.id}</sub>⟩ = ⟨Ω|K† B<sub>${obj.id}</sub> K|Ω⟩ / ⟨Ω|K† K|Ω⟩ = (${ipExactHTML(numerator)}) / (${ipExactHTML(norm)}) = <b>${sign}1</b>`
+            : `⟨Ω|U† B<sub>${obj.id}</sub> U|Ω⟩ = (−1)<sup>${calc.hits.length}</sup> = <b>${sign}1</b>`}</div>`;
       }
     }
 
@@ -3794,7 +4009,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const nextAnyonQubits = availableAnyonQubits();
       updateAnyonSummary();
       const nextAnyonSet = new Set(nextAnyonQubits);
-      const usedAnyonSet = new Set((anyonKind==="s1" || anyonKind==="s2") ? [...sGuidedX,...sBasePath] : anyonQubits);
+      const usedAnyonSet = new Set(isSGuide() ? [...sGuidedX,...sBasePath] : anyonQubits);
 
       const edgeTrace = {
         type: "scatter",
@@ -4242,7 +4457,7 @@ def build_interactive_lattice_html(lattice) -> str:
       mPairEdges=[];mPairOptionCache=null;fZQubits=[];
       mPairGuideId = isPairMagneticGuide() ? nextMPairGuideId++ : null;
       sBasePath=[];sGuidedX=[];sAutoCZ=[];sCandidateCache=null;
-      sGuideId = (anyonKind === "s1" || anyonKind === "s2") ? nextSGuideId++ : null;
+      sGuideId = isSGuide() ? nextSGuideId++ : null;
 
       // Do not keep editing the previously selected saved record. Otherwise
       // Save state could overwrite the original with this blank canvas.
@@ -5250,6 +5465,38 @@ def build_interactive_lattice_html(lattice) -> str:
           requestAnimationFrame(rResize);
         }).catch(error => { showOperatorDesignerMessage(`Canvas rendering failed: ${error.message}`); });
     }
+    function savePlaygroundOperator() {
+      const name=stateNameInput.value.trim();
+      if (!name) {
+        stateNameInput.focus();
+        setStatus('Enter a name, then click Save as operator.');
+        return;
+      }
+      if (savedOperators.some(rec=>rec.name.toLocaleLowerCase()===name.toLocaleLowerCase())) {
+        stateNameInput.focus();
+        setStatus(`An operator named “${name}” already exists. Choose a different operator name.`);
+        return;
+      }
+      // The validator converts a chronological log into a rightmost-first product.
+      // Read committed gates only. Finishing a live ribbon could add extra projectors.
+      const product=operationLog.length
+        ? {order:'chronological',operators:operationLog}
+        : {order:'expression',operators:[{type:'I',qubits:[]}]};
+      try {
+        const record=validateOperatorRecord({name,...product});
+        validateOperatorLibraryLinks([...savedOperators,record]);
+        savedOperators.push(record);
+      } catch (error) {
+        setStatus(`Could not save the operator. ${error.message}`);
+        return;
+      }
+      refreshSavedOperators();
+      let note='';
+      if (pendingCZ!==null) note=' The unfinished CZ still needs a second qubit.';
+      else if (isSGuide() && sBasePath.length>=2)
+        note=' This captures the open ribbon before the Finish step.';
+      setStatus(`Saved “${name}” as an operator. Select it in Calculation under Inner Product or Defined operators.${note}`);
+    }
     function saveNamedState() {
       const proposedName = stateNameInput.value.trim();
       const existingRecord = playgroundEditingStateId
@@ -5260,7 +5507,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const conflicting = savedStates.find(rec => rec.id !== playgroundEditingStateId && rec.name.toLocaleLowerCase()===name.toLocaleLowerCase());
       if(conflicting){stateNameInput.focus();setStatus(`“${name}” is already saved. Choose a different name.`);return false;}
       // Saving an active s ribbon is a finish action, exactly as switching tools.
-      if(anyonKind==='s1'||anyonKind==='s2'){
+      if(isSGuide()){
         const finished=finishSString();
         if(!finished.ok){setStatus(finished.message);return false;}
         clearAnyonGuidance();currentMode='Z';updateActiveModeButtons();render();
@@ -5559,6 +5806,46 @@ def build_interactive_lattice_html(lattice) -> str:
       if (log.length>200) rows.push(`… ${log.length} projectors total`);
       return `<p>${label}: success probabilities (their product is the unnormalized norm squared).</p><pre>${rows.join('\n')}</pre>`;
     }
+    function ipPolynomialWorkingText(poly) {
+      const terms = [];
+      if (poly.constantMod4) terms.push(String(poly.constantMod4));
+      poly.linearMod4.forEach((coefficient, i) => {
+        if (coefficient) terms.push(`${coefficient === 1 ? '' : coefficient + '·'}x${i}`);
+      });
+      for (const [i, j] of poly.quadraticCoefficient2) terms.push(`2·x${i}·x${j}`);
+      if (!terms.length) return '0';
+      const lines = [];
+      for (let i = 0; i < terms.length; i += 8) lines.push(terms.slice(i, i + 8).join(' + '));
+      return lines.join('\n  + ');
+    }
+
+    function ipContractionWorkingHTML(exact, label) {
+      const title = rEscape(label || 'Contraction');
+      const red = exact.reduction;
+      if (!red) {
+        const reason = exact.reason || (exact.zero
+          ? 'An input is the zero vector (a zero-probability projector branch), so the contraction is zero before a phase sum is formed.'
+          : 'Detailed contraction data were not requested for this result.');
+        return `<section class="ip-contraction-working"><p><strong>${title} = ${ipExactHTML(exact)}</strong></p><p>${rEscape(reason)}</p></section>`;
+      }
+      const free = red.freeVariables;
+      const prefactor = ipExactHTML({zero:false, power:red.prefactorPower, phase8:red.prefactorPhase8});
+      const gauss = ipExactHTML(red.gaussSum);
+      const variables = free === 0 ? 'There are no free variables; the sum contains one constant term.'
+        : `${free === 1 ? 'x0 is an independent binary summation variable' : `x0, …, x${free - 1} are independent binary summation variables`} with values in {0,1}. These are summation labels, not physical qubit IDs.`;
+      const sum = `∑<sub>x ∈ {0,1}<sup>${rEscape(free)}</sup></sub> i<sup>q(x)</sup>`;
+      const alignment = red.groundSignAlignmentStars.length;
+      const counts = `${red.originalVariables} binary variables before matching; ${red.affineConstraintRank} independent matching constraints; ${free} free variables remain. Ground-state signs aligned using ${alignment} star factor${alignment === 1 ? '' : 's'}.`;
+      let html = `<section class="ip-contraction-working"><p><strong>${title}</strong></p>
+        <p>${rEscape(counts)}</p><p>${rEscape(variables)}</p>
+        <pre style="max-height:20rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere">q(x) = ${rEscape(ipPolynomialWorkingText(red.reducedPolynomial))} (mod 4)</pre>
+        <p>Exact phase sum: ${sum} = ${gauss}.</p>
+        <p>${title} = (${prefactor}) × ${sum}<br>
+        = (${prefactor}) × (${gauss}) = <strong>${ipExactHTML(exact)}</strong>.</p>`;
+      if (red.gaussSum.zero) html += '<p>The phases in this binary sum cancel exactly, giving a zero contraction.</p>';
+      return html + '</section>';
+    }
+
     function ipReportHTML(report, name1, name2) {
       const ex = report.exact;
       const red = ex.reduction;
@@ -5774,7 +6061,7 @@ def build_interactive_lattice_html(lattice) -> str:
         ipAddExactTerm(sum,ipCRational(ipRational(1n)),report.exact);
         const exact=ipExactSumResult(sum);
         return {...report,identityReport:report,operatorName:'I',operatorTeX:'I',operatorTokens:[{type:'I',qubits:[]}],
-          exactSum:exact,value:exact.value,termCount:1,terms:[{coefficient:'1',word:'I',exact:report.exact}],
+          exactSum:exact,value:exact.value,termCount:1,terms:[{coefficient:'1',word:'I',exact:report.exact,weightedExact:exact}],
           method:'Identity operator: original unnormalized inner product'};
       }
       const rec=validateOperatorRecord(operatorRecord),ast=parseOperatorExpression(rec.operators);
@@ -5791,15 +6078,18 @@ def build_interactive_lattice_html(lattice) -> str:
         const term=terms[i];
         const acted=engine.copy(rawFirst);
         for(let j=term.factors.length-1;j>=0;j--)ipApplyRawOperator(engine,acted,term.factors[j]);
-        const exact=engine.innerExact(acted,rawSecond,i===0); // <2|word|1>
+        const exact=engine.innerExact(acted,rawSecond,true); // retain working for every <2|word|1>
         // Every individual primitive is unitary or a norm <= 1 projector.
         // The SUM can exceed this bound (e.g. O=3I), and is not constrained.
         if(!exact.zero && exact.power>(norm1.power+norm2.power)/2+1e-9)
           throw Error('Internal consistency check failed for one operator word.');
         ipAddExactTerm(sum,term.coefficient,exact);
+        const contribution=ipExactSumZero();
+        ipAddExactTerm(contribution,term.coefficient,exact);
         termResults.push({coefficient:ipCRText(term.coefficient),
           word:term.factors.map(formatDesignedOperator).join(' ')||'I',
-          factors:term.factors.map(ev=>({...ev,qubits:[...ev.qubits]})),exact});
+          factors:term.factors.map(ev=>({...ev,qubits:[...ev.qubits]})),exact,
+          weightedExact:ipExactSumResult(contribution)});
         yield {completed:i+1,total:terms.length};
       }
       const exactSum=ipExactSumResult(sum);
@@ -5861,8 +6151,9 @@ def build_interactive_lattice_html(lattice) -> str:
       const normHTML=`<div class="ip-norms"><span>⟨1|1⟩ = ${ipExactHTML(report.norm1)}</span><span>⟨2|2⟩ = ${ipExactHTML(report.norm2)}</span></div>`;
       if(report.normalizationUndefined) {
         html+='<div class="ip-error">Normalized ⟨2|O|1⟩ is undefined: at least one input state has zero norm.</div>'+normHTML;
-        html+='<p class="ip-note">√(⟨2|2⟩ ⟨1|1⟩) = 0, so division is not performed. The unnormalized matrix element is 0. Choose two nonzero input states. Saved states and the operator draft are unchanged.</p>';
-        if(report.projectors1.length||report.projectors2.length)html+=`<details open><summary>Input-state projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
+        html+='<details open class="calculation-working"><summary>Working</summary><p>At least one input is the zero vector, so ⟨2|O|1⟩ = 0.</p><div class="expectation-equation">√(⟨2|2⟩ ⟨1|1⟩) = 0; normalized result = 0/0, which is undefined.</div>';
+        if(report.projectors1.length||report.projectors2.length)html+=ipProjectorDetails(report.projectors1,'State 1')+ipProjectorDetails(report.projectors2,'State 2');
+        html+='</details>';
         return html;
       }
       const ex=report.exactSum;
@@ -5878,12 +6169,22 @@ def build_interactive_lattice_html(lattice) -> str:
         html+='<p class="ip-note">Evaluates ⟨Ω|O₂† O O₁|Ω⟩. No division by either input norm. Every P± in the states or in O keeps its 1/2; O is not postselected or renormalized. Saved states and the operator draft are unchanged.</p>';
       }
       if(report.zeroInput1||report.zeroInput2)html+='<p class="ip-note">An input is the zero vector, so this matrix element is exactly zero.</p>';
-      html+=`<details open><summary>Ordered expression and symbolic terms (${report.termCount})</summary>
-        <p>The saved expression is read in mathematical left-to-right order; its rightmost factor acts first. Products are never reordered as if all factors commuted. Sums are combined by linearity, including their complex phases.</p>
+      html+=`<details open class="calculation-working"><summary>Working</summary>
+        <div class="expectation-equation">|1⟩ = O₁|Ω⟩, |2⟩ = O₂|Ω⟩<br>O = ∑ₜ cₜ Wₜ<br>⟨2|O|1⟩ = ∑ₜ cₜ ⟨Ω|O₂† Wₜ O₁|Ω⟩</div>
+        <p>Each Wₜ is an ordered operator product; its rightmost factor acts first. The bra reverses the preparation order and adjoints each gate. Complex coefficients multiply the term results before summing.</p>
         ${report.normalized?'<p>The terms below form the unnormalized numerator; their exact sum is divided once by the common input-norm denominator shown above.</p>':''}`;
       if(!report.termCount)html+='<p>The expression cancels exactly to the zero operator before contraction.</p>';
-      for(const [i,term] of report.terms.slice(0,64).entries())html+=`<p>${i+1}. Coefficient <strong>${rEscape(term.coefficient)}</strong> × ⟨2|${rEscape(term.word)}|1⟩, with word matrix element ${ipExactHTML(term.exact)}.</p>`;
-      if(report.terms.length>64)html+=`<p>Showing 64 of ${report.terms.length} terms; all terms are included in the result.</p>`;
+      for(const [i,term] of report.terms.entries()) {
+        const contribution=term.weightedExact?.text || `${term.coefficient} × (${ipComplexText(rSymComplex(term.exact))})`;
+        html+=`<details ${i===0?'open':''} class="ip-term-working"><summary>Term ${i+1}: (${rEscape(term.coefficient)}) × ⟨2|${rEscape(term.word)}|1⟩ = ${rEscape(contribution)}</summary>`;
+        if(report.identityReport && i===0)html+=ipResidualHTML(report.identityReport.residual);
+        if(term.factors?.length)html+=`<p>W${i+1}, chronological application:</p><pre>${rEscape(term.factors.slice().reverse().map(formatDesignedOperator).join(' → '))}</pre>`;
+        html+=ipContractionWorkingHTML(term.exact,`⟨2|W${i+1}|1⟩`);
+        html+=`<p>Weighted contribution = (${rEscape(term.coefficient)}) × (${ipExactHTML(term.exact)}) = <strong>${rEscape(contribution)}</strong>.</p></details>`;
+      }
+      const rawSum=report.normalized?report.unnormalizedExactSum:report.exactSum;
+      html+=`<p><strong>Sum of all ${report.termCount} weighted contribution${report.termCount===1?'':'s'}: ⟨2|O|1⟩ = ${rEscape(rawSum.text)}.</strong></p>`;
+      if(report.normalized)html+=`<div class="expectation-equation">Normalized ⟨2|O|1⟩ = (${rEscape(rawSum.text)}) / (${ipExactHTML(report.normalizationDenominator)}) = <strong>${rEscape(report.exactSum.text)}</strong></div>`;
       html+=`<p>O₁, chronological preparation:</p><pre>${ipCircuitText(report.ketEvents)}</pre>
         <p>O₂†, chronological application after O:</p><pre>${ipCircuitText(ipAdjointEvents(report.braEvents))}</pre></details>`;
       html+=`<details open><summary>Smart expectation method and reference state</summary>
@@ -5891,7 +6192,6 @@ def build_interactive_lattice_html(lattice) -> str:
         <p>Y = iXZ, including its global i; Bₜ is the product of the triangle’s three Z operators; Aₛ uses the complete X/CZ star. P†P = P, not I. A zero projector contribution is kept as zero, not treated as an error.</p>
         <p>Reference: normalized ∏ₛ(I + Aₛ)|0…0⟩, with ${meta.completeStars} independent complete stars on ${meta.physicalQubits} qubits, identical to the R workbench. Products of Bₜ are +1 on this reference; unmatched factors are not automatically set to zero.</p>
         <p>Up to 256 distinct ordered terms after expanding sums are supported. Larger expressions produce an explicit error, never a partial answer.</p></details>`;
-      if(report.identityReport)html+=`<details open><summary>Identity residual certificate</summary>${ipResidualHTML(report.identityReport.residual)}</details>`;
       if(report.projectors1.length||report.projectors2.length)html+=`<details open><summary>Input-state projector weights</summary>${ipProjectorDetails(report.projectors1,'State 1')}${ipProjectorDetails(report.projectors2,'State 2')}</details>`;
       return html;
     }
@@ -5954,6 +6254,7 @@ def build_interactive_lattice_html(lattice) -> str:
       renderSavedCalculation();
     });
     saveStateBtn.addEventListener('click',saveNamedState);
+    document.getElementById('save-as-operator-btn').addEventListener('click',savePlaygroundOperator);
     playgroundStateSelect.addEventListener('change', handlePlaygroundStateSelectionChange);
     stateNameInput.addEventListener('keydown',ev=>{
       if(ev.key==='Enter'){ev.preventDefault();saveNamedState();}
@@ -6029,7 +6330,7 @@ def build_interactive_lattice_html(lattice) -> str:
         // Ordinary tools exit Anyon mode, without changing any Z, X, or
         // automatically generated CZ gates already placed by the guide.
         let finishNote="";
-        if (anyonKind==="s1" || anyonKind==="s2") {
+        if (isSGuide()) {
           const finished=finishSString();
           if (!finished.ok) {setStatus(finished.message);return;}
           finishNote=finished.message;
@@ -6265,13 +6566,7 @@ def build_interactive_lattice_html(lattice) -> str:
         if(!built||!built.xIds.length)return null;
         const cz=compileSDecorations(built);
         if(cz===null)return null;
-        const events=cz.map(qs=>({type:'CZ',qubits:[...qs],source:'r-ribbon'}));
-        for(const q of built.xIds) {
-          const order=built.gateOrder.get(q);
-          if(order==='XR') {events.push({type:'R',qubits:[q],source:'r-ribbon'});events.push({type:'X',qubits:[q],source:'r-ribbon'});}
-          else if(order==='RX') {events.push({type:'X',qubits:[q],source:'r-ribbon'});events.push({type:'R',qubits:[q],source:'r-ribbon'});}
-          else events.push({type:'X',qubits:[q],source:'r-ribbon'});
-        }
+        const events=sCompiledEvents(built,cz,'r-ribbon');
         return {base:path,events,cz,ordered:[...built.gateOrder.entries()],xSites:built.xIds};
       } finally {anyonKind=was;rCompiling=saved;}
     }
@@ -6664,7 +6959,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const traceSites={type:'scatter',mode:'markers',x:siteData.map(s=>s.x),y:siteData.map(s=>s.y),marker:{size:7,color:siteData.map(s=>s.color),line:{width:.5,color:'#334155'}},customdata:siteData.map(s=>s.id),text:siteData.map(s=>'Qubit '+s.id),hovertemplate:'%{text}<extra></extra>',name:'qubits',showlegend:false};
       const xTrace={type:'scatter',mode:'markers+text',x:[],y:[],text:[],marker:{size:12,symbol:'circle-open',line:{width:2,color:'#047857'}},textposition:'top center',textfont:{size:12,color:'#0f172a'},hovertext:[],hoverinfo:'text',name:'applied single-qubit gates',showlegend:false};
       const flags=new Map();
-      for(const ev of visibleEvents)if(ev.qubits.length===1){const q=ev.qubits[0];if(!flags.has(q))flags.set(q,[]);flags.get(q).push(ev.type);}
+      for(const ev of visibleEvents)if(ev.qubits.length===1){const q=ev.qubits[0];if(!flags.has(q))flags.set(q,[]);flags.get(q).push(ev.type==='Rdag'?'R†':ev.type);}
       for(const [q,ops] of flags){const s=rPoint(q);xTrace.x.push(s.x);xTrace.y.push(s.y);xTrace.text.push(ops.length>3?ops.at(-2)+ops.at(-1)+'×'+Math.floor(ops.length/2):ops.join(''));xTrace.hovertext.push('Q'+q+': '+ops.join(' → '));}
       const czTraces=[];let ci=0;
       for(const ev of visibleEvents)if(ev.type==='CZ'){
@@ -6742,10 +7037,10 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function rUpdateButtons(){for(const b of rStepButtons){const seq=b.dataset.rProcess,st=Number(b.dataset.rStep);b.classList.toggle('active',rActiveProcess===seq&&rActiveStep===st);b.classList.toggle('r-done',rCompleted[seq]>=st);}}
     function rUpdateStatus(events,active){
-      const counts={X:0,R:0,CZ:0,P:0};events.forEach(e=>counts[e.type]++);
+      const counts={X:0,R:0,Rdag:0,CZ:0,P:0};events.forEach(e=>counts[e.type]++);
       const fluxes=rFluxIds(rUnitaryOnly(events));
       const label=rActiveStep?`${rActiveProcess} · Step ${rActiveStep}: ${rDescriptions[active]} · checkpoint: ${rCheckpoint}`:'Choose one of the process buttons.';
-      const value=`${counts.X} X · ${counts.R} R · ${counts.CZ} CZ · ${counts.P} star projectors; ${fluxes.length} excited triangles before projectors`;
+      const value=`${counts.X} X · ${counts.R} R${counts.Rdag ? ` · ${counts.Rdag} R†` : ''} · ${counts.CZ} CZ · ${counts.P} star projectors; ${fluxes.length} excited triangles before projectors`;
       let violatedStage='';
       try{
         if(!rExactCache)rExactCache=new RSymbolicEngine(siteData,starData,triangleData);
@@ -6802,7 +7097,8 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function rSymbolicMethodHTML(engine,contraction) {
       const meta=engine.metadata();
-      return `<details><summary><strong>How the symbolic calculation works</strong></summary>
+      return `${contraction?`<details open class="calculation-working"><summary><strong>Working: normalized overlap</strong></summary>${ipContractionWorkingHTML(contraction,'⟨ψ₂|ψ₁⟩')}</details>`:''}
+        <details><summary><strong>How the symbolic calculation works</strong></summary>
         <p>Evaluates ⟨Ω|K₂†K₁|Ω⟩ and projector norms by exact operator/phase-polynomial contraction. Pauli parities and CZ phases are combined algebraically. Projection branches remain binary variables in a compact quadratic polynomial; they are never expanded into an amplitude vector.</p>
         <div class="r-math">0 amplitude arrays · ${meta.physicalQubits} physical qubits · ${meta.completeStars} independent complete stars<br>Last overlap: ${contraction?.variables??0} binary variables; ${contraction?.rank??0} matching constraints; ${contraction?.freeVariables??0} free variables eliminated algebraically.</div>
         <p>All complex phases, including global R-gate phases and the signs from reordering X/CZ/star operations, are retained. A zero postselection branch has no normalization and no R value.</p>
