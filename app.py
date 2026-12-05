@@ -16,8 +16,9 @@ st.set_page_config(
 
 with st.sidebar:
     st.header("Lattice")
-    nx = st.slider("Unit cells along $a_1$", min_value=1, max_value=30, value=12)
-    ny = st.slider("Unit cells along $a_2$", min_value=1, max_value=30, value=12)
+    nx = st.slider("Unit cells along $a_1$", min_value=1, max_value=24, value=12)
+    ny = st.slider("Unit cells along $a_2$", min_value=1, max_value=24, value=12)
+    st.caption("For the 7/8-step microscopic R workbench tests, set both dimensions to 20 or larger.")
 
 
 st.title("Interactive Kagome Qubits")

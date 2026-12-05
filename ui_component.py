@@ -653,6 +653,12 @@ def build_interactive_lattice_html(lattice) -> str:
     .state-event-list li {margin:4px 0;}
     .btn:disabled {opacity:0.48;cursor:not-allowed;}
     @media(max-width:900px) {.calculation-layout {grid-template-columns:1fr;} .calculation-side{max-height:none;}}
+    .playground-op-panel[hidden] {display:none!important;}
+    .playground-op-panel {border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;padding:10px 12px;margin:0 0 10px;max-width:100%;}
+    .playground-op-header {display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;color:#0f172a;}
+    .playground-op-equivalence {font-size:17px;margin:7px 0 3px;}
+    .playground-op-panel .playground-op-equation {font-size:19px;max-height:220px;overflow:auto;white-space:nowrap;padding:6px 2px;border-top:1px solid #e2e8f0;}
+    .playground-op-note {font-size:12px;line-height:1.45;color:#64748b;margin:5px 0 0;}
     /* Calculation-only operator drafts. These never enter a state's gate log. */
     .designer-toolbar {margin:8px 0;}
     .designer-toolbar .designer-mode.active {background:#ccfbf1;border-color:#0d9488;color:#115e59;}
@@ -706,19 +712,13 @@ def build_interactive_lattice_html(lattice) -> str:
         <option value="f_BG">f_BG (m_BG with blue Z string)</option>
         <option value="f_BR">f_BR (m_BR with blue Z string)</option>
         <option value="f_RG">f_RG (m_RG with red Z string)</option>
-        <option value="s1">s1 (cyclic CZ: straight + acute bends)</option>
-        <option value="s2">s2 (cyclic CZ: straight + acute bends)</option>
-        <option value="s1-legacy">s1 (legacy straight: optimized CZ)</option>
-        <option value="s2-legacy">s2 (legacy straight: optimized CZ)</option>
-        <option value="s1-bent">s1 (legacy bent: GF(2) solver, no projectors)</option>
-        <option value="s2-bent">s2 (legacy bent: GF(2) solver, no projectors)</option>
-        <option value="s1-manual">s1 (manual CZ)</option>
-        <option value="s2-manual">s2 (manual CZ)</option>
+        <option value="s">s (C01 cyclic CZ · straight + acute bends)</option>
+        <option value="sbar">sbar (C01 cyclic CZ · straight + acute bends)</option>
       </select>
       <span class="anyon-hint" id="anyon-hint">Choose an anyon, then click a highlighted qubit.</span>
       <span class="anyon-summary" id="anyon-summary"></span>
       <button class="btn action" id="finish-s-btn" hidden
-        title="Finish the current s1/s2 ribbon, then apply P+ at its clean initial and final endpoint stars">Finish s string</button>
+        title="Finish the current s/sbar ribbon, audit bulk stars, and apply P+ only at nontrivial clean endpoints">Finish s string</button>
     </div>
 
     <div class="toolbar" aria-label="Operations toolbar">
@@ -728,8 +728,12 @@ def build_interactive_lattice_html(lattice) -> str:
       <button class="btn mode-btn" data-mode="R" title="Append R = exp(+iπ Z/4) to the ordered circuit">R</button>
       <button class="btn mode-btn" data-mode="Rdag" title="Append R† = exp(−iπ Z/4) to the ordered circuit">R†</button>
       <button class="btn mode-btn" data-mode="CZ" title="Append CZ between two qubits; repeating a pair adds another gate">CZ</button>
+      <button class="btn mode-btn" data-mode="A" title="Apply the complete 12-qubit star operator Aₛ (six X tips and six CZ ring gates); click a complete star">Aₛ</button>
+      <button class="btn mode-btn" data-mode="B" title="Apply Bₜ = Z·Z·Z on a complete Kagome triangle; click a complete triangle">Bₜ</button>
       <button class="btn mode-btn" data-mode="P_PLUS" title="Postselect star Aₛ = +1; Pₛ⁺ = (I + Aₛ)/2">P+</button>
       <button class="btn mode-btn" data-mode="P_MINUS" title="Postselect star Aₛ = −1; Pₛ⁻ = (I − Aₛ)/2">P-</button>
+      <button class="btn mode-btn" data-mode="S_PLUS" title="Project on +1 of a C01 semion loop around a three-star triangle: (I+O+O²+O³)/4">s+</button>
+      <button class="btn mode-btn" data-mode="S_MINUS" title="Project on −1 of a C01 semion loop around a three-star triangle: (I−O+O²−O³)/4">s-</button>
       <button class="btn mode-btn" data-mode="ERASE">Erase</button>
       <button class="btn action" id="undo-btn">Undo</button>
       <button class="btn action" id="clear-btn">Clear</button>
@@ -764,7 +768,17 @@ def build_interactive_lattice_html(lattice) -> str:
       <button class="btn visibility-btn active" data-visibility="P" title="Show or hide postselected star projector marks">Projectors</button>
       <button class="btn violation-btn active" data-violation="STAR" title="Show or hide violated star operators">Aₛ Vio.</button>
       <button class="btn violation-btn active" data-violation="TRIANGLE" title="Show or hide violated triangle operators">Bₜ Violation</button>
+      <button type="button" class="btn visibility-btn" data-visibility="DISPLAY_OP"
+        title="Show or hide the mathematical preparation operator in the actual saved/Undo order" aria-pressed="false">Display Op.</button>
     </div>
+
+    <section class="playground-op-panel" id="playground-op-panel" aria-label="Playground state-preparation operator" hidden>
+      <div class="playground-op-header"><strong>State-preparation operator</strong>
+        <span id="playground-op-count" class="anyon-hint"></span></div>
+      <div class="playground-op-equivalence" id="playground-op-equivalence"></div>
+      <div class="designer-product playground-op-equation" id="playground-op-equation" aria-live="polite"></div>
+      <p class="playground-op-note">Rightmost operator acts first. P± and s± remain postselections; their outcome-normalization factors are not included in O. This is the exact ordered preparation product, without gate cancellation.</p>
+    </section>
 
     <div class="status" id="status">Mode: Z</div>
 
@@ -803,7 +817,7 @@ def build_interactive_lattice_html(lattice) -> str:
           </p>
         </section>
         <section id="projector-panel" class="expectation-panel" aria-live="polite">
-          <h3>Star projections (postselected)</h3>
+          <h3>Projectors (postselected)</h3>
           <div id="projector-content" class="expectation-intro">No star projectors have been applied.</div>
         </section>
       </aside>
@@ -811,13 +825,21 @@ def build_interactive_lattice_html(lattice) -> str:
     <div class="r-toolbar">
       <span class="toolbar-label">R calculation</span>
       <select class="anyon-selector" id="r-select" aria-label="Choose a candidate string for microscopic R calculation">
-        <option value="">Select s1 or s2…</option>
-        <option value="s1">s1</option>
-        <option value="s2">s2</option>
-        <option value="s1-manual">s1 (manual CZ)</option>
-        <option value="s2-manual">s2 (manual CZ)</option>
+        <option value="">Select s or sbar…</option>
+        <option value="s">s (C01)</option>
+        <option value="sbar">sbar (C01)</option>
       </select>
-      <span class="anyon-hint">Shows the independent Kawagoe–Levin T-junction protocol below.</span>
+      <label class="toolbar-label" for="r-arm-steps">Horizontal arm length</label>
+      <select id="r-arm-steps" aria-label="Number of nearest-neighbour steps per microscopic R arm">
+        <option value="8" selected>8 steps (9 spine qubits)</option>
+      </select>
+      <label class="toolbar-label" for="r-source-projections">Interface repair</label>
+      <select id="r-source-projections" aria-label="Microscopic R interface repair protocol">
+        <option value="charge" selected>Clean endpoint P+ + electric Z transport</option>
+        <option value="2">Legacy two P+ (exploratory)</option>
+        <option value="4">Legacy four P+ (zero-branch diagnostic)</option>
+      </select>
+      <span class="anyon-hint">Inward acute-bend Y arm: two paired 60° turns after the diagonal run. For these tests use at least 20 × 20 unit cells. Check all source-star projections and residual violations before interpreting R.</span>
     </div>
 
     <section class="r-studio" id="r-studio" hidden>
@@ -865,7 +887,7 @@ def build_interactive_lattice_html(lattice) -> str:
             <input id="r-edit-stars" placeholder="e.g. 5, 8, 9" aria-label="Interface projected star IDs"/>
             <button class="btn" id="r-save-adjust" disabled>Apply to this movement (both processes)</button>
           </details>
-          <p class="r-caveat">The calculation uses the exact chronological X, R, R† and CZ gates and ordered P=(I+A)/2 projectors. It does not presuppose that s1 or s2 is a semion. The symbolic engine preserves complex phases and normalizes every successful projection without enumerating 2^N amplitudes. The finite-open-patch reference state is unchanged.</p>
+          <p class="r-caveat">The calculation uses the C01 cyclic CZ dressing, X/R/R† gates and ordered P=(I+A)/2 projectors. Its T-junction result requires separate physical validation as an exchange phase. The symbolic engine preserves complex phases and normalizes every successful projection without enumerating 2^N amplitudes. The finite-open-patch reference state is unchanged.</p>
         </aside>
       </div>
     </section>
@@ -888,6 +910,8 @@ def build_interactive_lattice_html(lattice) -> str:
         <button type="button" class="btn designer-mode" data-designer-mode="Rdag" title="R† = exp(−iπ Z/4)" aria-pressed="false">R†</button>
         <button type="button" class="btn designer-mode" data-designer-mode="P_PLUS" title="Design (I + Aₛ)/2 on a complete star; no postselection is performed" aria-pressed="false">P+</button>
         <button type="button" class="btn designer-mode" data-designer-mode="P_MINUS" title="Design (I − Aₛ)/2 on a complete star; no postselection is performed" aria-pressed="false">P-</button>
+        <button type="button" class="btn designer-mode" data-designer-mode="S_PLUS" title="Design (I+O+O²+O³)/4 around an up/down three-star triangle" aria-pressed="false">s+</button>
+        <button type="button" class="btn designer-mode" data-designer-mode="S_MINUS" title="Design (I−O+O²−O³)/4 around an up/down three-star triangle" aria-pressed="false">s-</button>
         <button type="button" class="btn designer-mode" data-designer-mode="A" title="Design the full Aₛ operator on a complete star" aria-pressed="false">Aₛ</button>
         <button type="button" class="btn designer-mode" data-designer-mode="B" title="Design Bₜ on a complete monochromatic triangle" aria-pressed="false">Bₜ</button>
         <button type="button" class="btn designer-expression" data-designer-expression="I" title="Insert the identity operator">I</button>
@@ -980,6 +1004,10 @@ def build_interactive_lattice_html(lattice) -> str:
     const finishSBtn = document.getElementById("finish-s-btn");
     const modeButtons = Array.from(document.querySelectorAll(".mode-btn"));
     const visibilityButtons = Array.from(document.querySelectorAll(".visibility-btn"));
+    const playgroundOpPanel = document.getElementById('playground-op-panel');
+    const playgroundOpCount = document.getElementById('playground-op-count');
+    const playgroundOpEquivalence = document.getElementById('playground-op-equivalence');
+    const playgroundOpEquation = document.getElementById('playground-op-equation');
     const violationButtons = Array.from(document.querySelectorAll(".violation-btn"));
     const expectationButtons = Array.from(document.querySelectorAll(".expectation-btn"));
     const expectationContent = document.getElementById("expectation-content");
@@ -1082,11 +1110,11 @@ def build_interactive_lattice_html(lattice) -> str:
     let zoomMode = false;
 
     // Guided Anyon mode: electric (Z), magnetic (X + automatic CZ), or
-    // three-color straight s1/s2 diagrams with XR/RX on the spine.
+    // three-colour s/sbar ribbons using straight segments and paired acute bends.
     // A single-colour m circuit is recompiled CZ first, then X.
     // A two-colour m2 ribbon instead keeps TWO ordered factor blocks:
     // first-colour CZ -> X, THEN second-colour CZ -> X.
-    let anyonKind = null;      // e/e2/e3, m/m2, f/f2, s1/s2, or null
+    let anyonKind = null;      // e/e2/e3, m/m2, f/f2, s/sbar, or null
     let anyonColor = null;     // "Red", "Blue", "Green", or null
     let anyonQubits = [];      // selected Z or X physical qubits
     let anyonStarPath = [];    // oriented single-colour e-star path (after 2nd Z)
@@ -1163,6 +1191,81 @@ def build_interactive_lattice_html(lattice) -> str:
         trianglesInStar.get(id).push(triangle);
     }
 
+
+    // The two loop templates are the exact chronological gate orders of
+    // 'sp1' (down) and 'sp2' (up) in KSS_20261205_115818.json.
+    // Each loop encloses three complete, different-colour stars.
+    const semionReferenceLoops = {"down":[{"type":"X","qubits":[724]},{"type":"X","qubits":[726]},{"type":"X","qubits":[675]},{"type":"X","qubits":[623]},{"type":"X","qubits":[620]},{"type":"X","qubits":[670]},{"type":"X","qubits":[674]},{"type":"X","qubits":[728]},{"type":"X","qubits":[729]},{"type":"X","qubits":[676]},{"type":"X","qubits":[673]},{"type":"X","qubits":[622]},{"type":"X","qubits":[569]},{"type":"X","qubits":[618]},{"type":"X","qubits":[672]},{"type":"X","qubits":[669]},{"type":"X","qubits":[721]},{"type":"X","qubits":[725]},{"type":"Rdag","qubits":[724]},{"type":"R","qubits":[726]},{"type":"Rdag","qubits":[727]},{"type":"R","qubits":[677]},{"type":"Rdag","qubits":[675]},{"type":"R","qubits":[623]},{"type":"Rdag","qubits":[621]},{"type":"R","qubits":[619]},{"type":"Rdag","qubits":[620]},{"type":"R","qubits":[670]},{"type":"Rdag","qubits":[671]},{"type":"R","qubits":[723]},{"type":"CZ","qubits":[724,726]},{"type":"CZ","qubits":[724,677]},{"type":"CZ","qubits":[724,623]},{"type":"CZ","qubits":[724,621]},{"type":"CZ","qubits":[724,619]},{"type":"CZ","qubits":[724,620]},{"type":"CZ","qubits":[724,671]},{"type":"CZ","qubits":[726,727]},{"type":"CZ","qubits":[726,677]},{"type":"CZ","qubits":[726,675]},{"type":"CZ","qubits":[726,621]},{"type":"CZ","qubits":[726,620]},{"type":"CZ","qubits":[726,670]},{"type":"CZ","qubits":[726,723]},{"type":"CZ","qubits":[727,675]},{"type":"CZ","qubits":[727,623]},{"type":"CZ","qubits":[727,619]},{"type":"CZ","qubits":[727,670]},{"type":"CZ","qubits":[727,671]},{"type":"CZ","qubits":[727,723]},{"type":"CZ","qubits":[677,675]},{"type":"CZ","qubits":[677,621]},{"type":"CZ","qubits":[677,620]},{"type":"CZ","qubits":[677,670]},{"type":"CZ","qubits":[677,723]},{"type":"CZ","qubits":[675,623]},{"type":"CZ","qubits":[675,619]},{"type":"CZ","qubits":[675,670]},{"type":"CZ","qubits":[675,671]},{"type":"CZ","qubits":[675,723]},{"type":"CZ","qubits":[623,621]},{"type":"CZ","qubits":[623,619]},{"type":"CZ","qubits":[623,620]},{"type":"CZ","qubits":[623,671]},{"type":"CZ","qubits":[621,620]},{"type":"CZ","qubits":[621,670]},{"type":"CZ","qubits":[621,723]},{"type":"CZ","qubits":[619,620]},{"type":"CZ","qubits":[619,671]},{"type":"CZ","qubits":[620,670]},{"type":"CZ","qubits":[620,723]},{"type":"CZ","qubits":[670,671]},{"type":"CZ","qubits":[670,723]}],"up":[{"type":"X","qubits":[621]},{"type":"X","qubits":[672]},{"type":"X","qubits":[674]},{"type":"X","qubits":[677]},{"type":"X","qubits":[676]},{"type":"X","qubits":[622]},{"type":"X","qubits":[569]},{"type":"X","qubits":[618]},{"type":"X","qubits":[670]},{"type":"X","qubits":[673]},{"type":"X","qubits":[724]},{"type":"X","qubits":[728]},{"type":"X","qubits":[729]},{"type":"X","qubits":[675]},{"type":"X","qubits":[678]},{"type":"X","qubits":[625]},{"type":"X","qubits":[572]},{"type":"X","qubits":[623]},{"type":"R","qubits":[621]},{"type":"Rdag","qubits":[619]},{"type":"R","qubits":[620]},{"type":"Rdag","qubits":[672]},{"type":"R","qubits":[674]},{"type":"Rdag","qubits":[726]},{"type":"R","qubits":[727]},{"type":"Rdag","qubits":[677]},{"type":"R","qubits":[676]},{"type":"Rdag","qubits":[626]},{"type":"R","qubits":[624]},{"type":"Rdag","qubits":[622]},{"type":"CZ","qubits":[621,620]},{"type":"CZ","qubits":[621,674]},{"type":"CZ","qubits":[621,726]},{"type":"CZ","qubits":[621,727]},{"type":"CZ","qubits":[621,677]},{"type":"CZ","qubits":[621,626]},{"type":"CZ","qubits":[621,622]},{"type":"CZ","qubits":[619,620]},{"type":"CZ","qubits":[619,672]},{"type":"CZ","qubits":[619,726]},{"type":"CZ","qubits":[619,677]},{"type":"CZ","qubits":[619,676]},{"type":"CZ","qubits":[619,624]},{"type":"CZ","qubits":[620,674]},{"type":"CZ","qubits":[620,726]},{"type":"CZ","qubits":[620,727]},{"type":"CZ","qubits":[620,677]},{"type":"CZ","qubits":[620,626]},{"type":"CZ","qubits":[620,622]},{"type":"CZ","qubits":[672,726]},{"type":"CZ","qubits":[672,677]},{"type":"CZ","qubits":[672,676]},{"type":"CZ","qubits":[672,624]},{"type":"CZ","qubits":[674,727]},{"type":"CZ","qubits":[674,676]},{"type":"CZ","qubits":[674,626]},{"type":"CZ","qubits":[674,624]},{"type":"CZ","qubits":[674,622]},{"type":"CZ","qubits":[726,727]},{"type":"CZ","qubits":[726,677]},{"type":"CZ","qubits":[726,626]},{"type":"CZ","qubits":[726,622]},{"type":"CZ","qubits":[727,676]},{"type":"CZ","qubits":[727,626]},{"type":"CZ","qubits":[727,624]},{"type":"CZ","qubits":[727,622]},{"type":"CZ","qubits":[677,626]},{"type":"CZ","qubits":[677,622]},{"type":"CZ","qubits":[676,624]},{"type":"CZ","qubits":[626,624]},{"type":"CZ","qubits":[626,622]}]};
+    const semionReferenceCentres = {
+      down:[28.5,21.073284832672], up:[29.5,20.495934556613]
+    };
+    const physicalSiteByCoordinate = new Map(siteData.map(q=>[
+      `${q.x.toFixed(6)}:${q.y.toFixed(6)}`,q.id]));
+    const physicalStarByCoordinate = new Map(starData.map(st=>[
+      `${st.center[0].toFixed(6)}:${st.center[1].toFixed(6)}`,st]));
+    function coordinateKey(x,y){return `${x.toFixed(6)}:${y.toFixed(6)}`;}
+    function semionLoopAt(triangle) {
+      if(!triangle)throw Error('Unknown three-star semion triangle.');
+      if(triangle.loopEvents)return triangle.loopEvents;
+      const origin=semionReferenceCentres[triangle.orientation];
+      const delta=[triangle.center[0]-origin[0],triangle.center[1]-origin[1]];
+      const events=semionReferenceLoops[triangle.orientation].map(ev=>({
+        type:ev.type,
+        qubits:ev.qubits.map(q=>{
+          // Source labels refer to the uploaded 18x18 sample's coordinates.
+          const src=semionReferenceSiteById.get(q);
+          if(!src)throw Error('Missing semion reference qubit '+q);
+          const dest=physicalSiteByCoordinate.get(coordinateKey(src[0]+delta[0],src[1]+delta[1]));
+          if(dest===undefined)throw Error('Incomplete semion loop near a boundary.');
+          return dest;
+        })
+      }));
+      triangle.loopEvents=events;
+      return events;
+    }
+    const semionReferenceSiteById=new Map([[569,[28.5,18.18653347947321]],[572,[30.5,18.18653347947321]],[618,[27,19.05255888325765]],[619,[28,19.05255888325765]],[620,[27.5,19.918584287042087]],[621,[29,19.05255888325765]],[622,[30,19.05255888325765]],[623,[29.5,19.918584287042087]],[624,[31,19.05255888325765]],[625,[32,19.05255888325765]],[626,[31.5,19.918584287042087]],[669,[26,20.784609690826528]],[670,[27,20.784609690826528]],[671,[26.5,21.650635094610966]],[672,[28,20.784609690826528]],[673,[29,20.784609690826528]],[674,[28.5,21.650635094610966]],[675,[30,20.784609690826528]],[676,[31,20.784609690826528]],[677,[30.5,21.650635094610966]],[678,[32,20.784609690826528]],[721,[26,22.516660498395403]],[723,[27,22.516660498395403]],[724,[28,22.516660498395403]],[725,[27.5,23.38268590217984]],[726,[29,22.516660498395403]],[727,[30,22.516660498395403]],[728,[29.5,23.38268590217984]],[729,[31,22.516660498395403]]]);
+    const semionBigTriangles=[];
+    const semionTriangleById=new Map();
+    const dyStar=Math.sqrt(3);
+    for(const left of starData) {
+      const x=left.center[0],y=left.center[1];
+      const right=physicalStarByCoordinate.get(coordinateKey(x+2,y));
+      if(!right)continue;
+      for(const orientation of ['up','down']) {
+        const tip=physicalStarByCoordinate.get(coordinateKey(x+1,y+(orientation==='up'?dyStar:-dyStar)));
+        if(!tip || new Set([left.color,right.color,tip.color]).size!==3)continue;
+        const triangle={id:semionBigTriangles.length,orientation,
+          starIds:[left.id,right.id,tip.id],
+          vertices:[left.center,right.center,tip.center],
+          center:[x+1,y+(orientation==='up'?dyStar/3:-dyStar/3)]};
+        try {semionLoopAt(triangle);}catch(_) {continue;}
+        triangle.id=semionBigTriangles.length;
+        semionBigTriangles.push(triangle);
+        semionTriangleById.set(triangle.id,triangle);
+      }
+    }
+    function validateSemionTriangle(id,starIds) {
+      const t=semionTriangleById.get(id);
+      if(!t)throw Error('Unknown or incomplete three-star loop region '+id+'.');
+      if(starIds && JSON.stringify(starIds)!==JSON.stringify(t.starIds))
+        throw Error('The saved semion triangle does not match this lattice.');
+      return t;
+    }
+    function inSemionTriangle(x,y,t) {
+      const [[ax,ay],[bx,by],[cx,cy]]=t.vertices;
+      const d=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);
+      const a=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/d;
+      const b=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/d;
+      return a>=-1e-8&&b>=-1e-8&&a+b<=1+1e-8;
+    }
+    function semionTrianglePath(t) {
+      const pts=t.vertices;return `M ${pts[0][0]},${pts[0][1]} L ${pts[1][0]},${pts[1][1]} L ${pts[2][0]},${pts[2][1]} Z`;
+    }
+    function isSemionProjectorMode(mode=currentMode){return mode==='S_PLUS'||mode==='S_MINUS';}
+    function isStarProjectorMode(mode=currentMode){return mode==='P_PLUS'||mode==='P_MINUS';}
+    function isDesignerSemionMode(mode=operatorDesignMode){return mode==='S_PLUS'||mode==='S_MINUS';}
+    function semionProjectorEvent(t,sign){return {type:'SP',qubits:[],spTriangleId:t.id,starIds:[...t.starIds],sign,source:'manual'};}
+
     // Display-only visibility state. Turning one of these off does not
     // remove the operator from the lattice state or tracked-qubit table.
     let operatorVisibility = {
@@ -1171,6 +1274,7 @@ def build_interactive_lattice_html(lattice) -> str:
       R: true,
       CZ: true,
       P: true,
+      DISPLAY_OP: false,
     };
 
     // Violation overlays are display-only.  The physics is always evaluated
@@ -1194,15 +1298,17 @@ def build_interactive_lattice_html(lattice) -> str:
     let mainStarExpectationCache = new Map();
 
     function isProjectorMode() {
-      return currentMode === "P_PLUS" || currentMode === "P_MINUS";
+      return isStarProjectorMode() || isSemionProjectorMode();
     }
+    function isHamiltonianMode(mode=currentMode) {return mode==='A'||mode==='B';}
+    function isPolygonSelectionMode() {return isProjectorMode()||isHamiltonianMode();}
 
     function hasMainProjectors(events = operationLog) {
-      return events.some(ev => ev.type === "P");
+      return events.some(ev => ev.type === "P" || ev.type === "SP");
     }
 
     function mainEventKey(events) {
-      return JSON.stringify(events.map(ev => [ev.type, ev.qubits, ev.starId ?? null, ev.sign ?? 1, ev.autoTrivial === true]));
+      return JSON.stringify(events.map(ev => [ev.type, ev.qubits, ev.starId ?? null, ev.triangleId ?? null, ev.sign ?? 1, ev.spTriangleId ?? null, ev.autoTrivial === true]));
     }
 
     function getMainExactEngine() {
@@ -1436,6 +1542,9 @@ def build_interactive_lattice_html(lattice) -> str:
           source: event.source || "manual",
           guideId: event.guideId ?? null,
           ...(event.type === "P" ? {starId: event.starId, sign: event.sign, autoTrivial: event.autoTrivial === true, autoSemion: event.autoSemion === true, autoInterface: event.autoInterface === true, interfaceOldGuideId: event.interfaceOldGuideId ?? null} : {}),
+          ...(event.type === 'A' ? {starId:event.starId} : {}),
+          ...(event.type === 'B' ? {triangleId:event.triangleId} : {}),
+          ...(event.type === 'SP' ? {spTriangleId:event.spTriangleId,starIds:[...(event.starIds||[])],sign:event.sign}:{}),
           ...(event.autoInterfaceCorrection === true ? {autoInterfaceCorrection:true, autoInterface:true, autoSemion:true, interfaceOldGuideId:event.interfaceOldGuideId ?? null} : {}),
         })),
         nextOperationId: nextOperationId,
@@ -1447,7 +1556,11 @@ def build_interactive_lattice_html(lattice) -> str:
       czPairs = state.czPairs.map(([a, b]) => [a, b]);
       pendingCZ = state.pendingCZ;
       currentMode = state.currentMode;
-      anyonKind = state.anyonKind || null;
+      // Old semion guide IDs cannot resume now that their modes are removed.
+      // Their saved operationLog (the actual state preparation) stays intact.
+      const restoredKind=state.anyonKind || null;
+      anyonKind=isSGuide(restoredKind) || ["e","e2","e3","m","m2","f","f2"].includes(restoredKind)
+        ? restoredKind : null;
       anyonColor = state.anyonColor || null;
       anyonQubits = [...(state.anyonQubits || [])];
       anyonStarPath = [...(state.anyonStarPath || [])];
@@ -1464,13 +1577,15 @@ def build_interactive_lattice_html(lattice) -> str:
       mPairBoard = mPairColors.length === 2 ? buildMPairBoard(mPairColors) : null;
       mPairOptionCache = null;
       fZQubits = [...(state.fZQubits || [])];
-      sBasePath = [...(state.sBasePath || [])];
-      sGuidedX = [...(state.sGuidedX || [])];
-      sAutoCZ = (state.sAutoCZ || []).map(pair => [...pair]);
-      sGuideId = state.sGuideId ?? null;
+      // Historical s1/s2 and legacy states import as immutable gate histories,
+      // without reactivating their deleted construction modes.
+      sBasePath = isSGuide(anyonKind) ? [...(state.sBasePath || [])] : [];
+      sGuidedX = isSGuide(anyonKind) ? [...(state.sGuidedX || [])] : [];
+      sAutoCZ = isSGuide(anyonKind) ? (state.sAutoCZ || []).map(pair => [...pair]) : [];
+      sGuideId = isSGuide(anyonKind) ? (state.sGuideId ?? null) : null;
       nextSGuideId = state.nextSGuideId ?? nextSGuideId;
       sFinishedRibbons = (state.sFinishedRibbons || []).map(r => ({...r,startStarIds:[...(r.startStarIds||[])],endStarIds:[...(r.endStarIds||[])]}));
-      sInterfaceStatus = state.sInterfaceStatus || "";
+      sInterfaceStatus = isSGuide(anyonKind) ? (state.sInterfaceStatus || "") : "";
       sCandidateCache = null;
       mOptionCache = null;
       anyonSelect.value = anyonKind
@@ -1488,6 +1603,9 @@ def build_interactive_lattice_html(lattice) -> str:
         source: event.source || "manual",
         guideId: event.guideId ?? null,
         ...(event.type === "P" ? {starId: event.starId, sign: event.sign, autoTrivial: event.autoTrivial === true, autoSemion: event.autoSemion === true, autoInterface: event.autoInterface === true, interfaceOldGuideId: event.interfaceOldGuideId ?? null} : {}),
+        ...(event.type === 'A' ? {starId:event.starId} : {}),
+        ...(event.type === 'B' ? {triangleId:event.triangleId} : {}),
+        ...(event.type === 'SP' ? {spTriangleId:event.spTriangleId,starIds:[...(event.starIds||[])],sign:event.sign}:{}),
         ...(event.autoInterfaceCorrection === true ? {autoInterfaceCorrection:true, autoInterface:true, autoSemion:true, interfaceOldGuideId:event.interfaceOldGuideId ?? null} : {}),
       }));
       nextOperationId = state.nextOperationId;
@@ -1508,12 +1626,11 @@ def build_interactive_lattice_html(lattice) -> str:
     // ---------------------------------------------------------------
     // Electric and magnetic string guidance, with open boundaries.
     // ---------------------------------------------------------------
-    function isManualSGuide(kind=anyonKind) { return kind==='s1-manual' || kind==='s2-manual'; }
-    function isBentSGuide(kind=anyonKind) { return kind==='s1-bent' || kind==='s2-bent'; }
-    // Main s1/s2: acute-bend geometry, physical RGB cyclic CZs, endpoint P+.
-    function isCyclicSGuide(kind=anyonKind) { return kind==='s1' || kind==='s2'; }
-    function isAcuteSGuide(kind=anyonKind) { return isCyclicSGuide(kind) || isBentSGuide(kind); }
-    function isSGuide(kind=anyonKind) { return isCyclicSGuide(kind) || kind==='s1-legacy' || kind==='s2-legacy' || isManualSGuide(kind) || isBentSGuide(kind); }
+    // The only semion constructors are s and sbar. Both use C01 cyclic RGB
+    // CZ dressing, with mirrored R/R† on the spine and paired 60° acute bends.
+    function isCyclicSGuide(kind=anyonKind) {return kind==='s' || kind==='sbar';}
+    function isAcuteSGuide(kind=anyonKind) {return isCyclicSGuide(kind);}
+    function isSGuide(kind=anyonKind) {return isCyclicSGuide(kind);}
     function isMultiElectricGuide() { return anyonKind === "e2" || anyonKind === "e3"; }
     function isSingleMagneticGuide() { return anyonKind === "m" || anyonKind === "f"; }
     function isPairMagneticGuide() { return anyonKind === "m2" || anyonKind === "f2"; }
@@ -1524,7 +1641,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if (isPairMagneticGuide())
         return `${anyonKind === "f2" ? "f" : "m"}_${mPairColors.map(c => c[0]).join("")}`;
       if (isMultiElectricGuide()) return `e_${eMultiColors.map(c => c[0]).join("")}`;
-      if (isSGuide()) return isManualSGuide() ? `${anyonKind.slice(0, 2)} (manual CZ)` : isBentSGuide() ? `${anyonKind.slice(0,2)} (acute bends)` : anyonKind;
+      if (isSGuide()) return anyonKind;
       return `${anyonKind}_${anyonColor[0]}`;
     }
 
@@ -1548,8 +1665,8 @@ def build_interactive_lattice_html(lattice) -> str:
 
     function updateAnyonSummary() {
       // Finishing is explicit, and switching to another tool also finishes.
-      finishSBtn.hidden = !isSGuide() || sBasePath.length < (isCyclicSGuide()?3:2);
-      finishSBtn.textContent = isBentSGuide() ? 'Finish (no projectors)' : isCyclicSGuide() ? 'Finish: audit + endpoint P+' : 'Finish s string';
+      finishSBtn.hidden = !isSGuide() || sBasePath.length < 3;
+      finishSBtn.textContent = 'Finish: audit + endpoint P+';
       if (!anyonKind) {
         anyonHint.textContent = "Choose an anyon, then click a highlighted qubit.";
         anyonSummary.textContent = "";
@@ -1568,16 +1685,11 @@ def build_interactive_lattice_html(lattice) -> str:
           : `${first}: CZ → X; then ${second}: CZ → X`;
         anyonSummary.textContent = `${n} X per colour · ${countCZ} CZ · ${magneticOrder}${isFGuide() ? `; then ${fZQubits.length} ${first} Z` : ""}`;
       } else if (isSGuide()) {
-        anyonHint.textContent = isCyclicSGuide()
-          ? "Straight or acute 60° paired turns (the second step is automatic). Spine qubits use R/R†; corner sites are R-only. Every spine R/B/G connects by CZ to ALL later sites of the same colour or next in R→B→G→R. Finish audits bulk, then P+ only at clean nontrivial endpoints."
-          : isBentSGuide()
-          ? "Legacy acute bends: paired 60° turns, R-only corners, CZ from GF(2) solver, NO projectors."
-          : isManualSGuide()
-          ? "Read the spine in the red → blue → green cycle. Blue joins all later colours, green joins later green/red, and red joins later red. Click Finish for endpoint projections."
-          : "Finish each s ribbon to project its endpoints. At a joined interface, local X corrections are checked after the new ribbon and before the interface P+.";
+        anyonHint.textContent =
+          "s: R at the left corner of a horizontal upper triangle; sbar: R† there. Both use C01 (same colour / next Red→Blue→Green→Red) CZs, straight segments, paired acute bends, and clean endpoint P+ on Finish.";
         anyonSummary.textContent = sBasePath.length < 2
-          ? (sBasePath.length ? "Select direction from the highlighted neighbors" : "Up/down triangles: mirrored XR ↔ RX")
-          : `${sBasePath.length} spine · ${sDirectionLabel()} · ${sGuidedX.length} X · ${sBasePath.length>1&&sBasePath[0]===sBasePath.at(-1)?sBasePath.length-1:sBasePath.length} ${isManualSGuide()||isAcuteSGuide()?'R/R†':'R'} · ${sAutoCZ.length} CZ · ${isBentSGuide()?'NO projectors':'endpoint P+ pending until Finish'}`;
+          ? (sBasePath.length ? "Select direction from the highlighted neighbors" : "Choose an upper/lower triangle spine")
+          : `${sBasePath.length} spine · ${sDirectionLabel()} · ${sGuidedX.length} X · ${sBasePath[0]===sBasePath.at(-1)?sBasePath.length-1:sBasePath.length} R/R† · ${sAutoCZ.length} C01 CZ · endpoint P+ on Finish`;
       } else if (isMultiElectricGuide()) {
         anyonHint.textContent = "Build each coloured Z string by clicking highlighted qubits of that colour. Each colour has its own extendable path; previously placed gates may overlap.";
         const lengths=eMultiColors.map(color=>`${color}: ${(eMultiPaths[color]?.qubits || []).length} Z`);
@@ -2141,24 +2253,10 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     // ------------------------------------------------------------------
-    // Three-colour straight ribbons (s1 / s2).
-    // Accept horizontal and both 60-degree diagonal directions.
-    // IMPORTANT: UP / DOWN is defined relative to the direction of travel
-    // along the SELECTED EDGE, not relative to the triangle's horizontal base.
-    // A triangle whose third vertex lies LEFT of the directed path is UP;
-    // RIGHT of the path is DOWN.  With s1, UP => XR on the first selected
-    // qubit, RX on the next for the OLD (reversed) labels.  In the user's
-    // ORIGINAL naming, s1 instead uses UP => RX first, XR next and
-    // DOWN => XR first, RX next; s2 is the complex-conjugate mirror.
-    // Reversing travel reverses both orientation and endpoint order, so the
-    // final assignment to each PHYSICAL qubit is unchanged.
-    // The label correction changes the former "s2" operator into the
-    // user-named "s1" (and vice versa) without changing ribbon topology.
-    // Reversing travel reverses endpoint order AND orientation, so physical
-    // XR/RX assignments remain unchanged on a reversed directed path.
-    // The third triangle vertex receives X only. The original construction
-    // applies its optimized CZs first. Manual variants apply their CZs last.
-    // ------------------------------------------------------------------
+    // Canonical s/sbar convention: for a horizontal right-going spine, an
+    // UP triangle has R on its left base vertex for s, R† there for sbar.
+    // Reverse for a DOWN triangle. The C01 CZ rule is shared by both.
+    // Physical rotations: R = exp(+i*pi*Z/4), Rdag = exp(-i*pi*Z/4).
     const sStraightNeighbors = new Map();
     const sSiteNeighbors = new Map(siteData.map(s => [s.id, []]));
     for (const [a,b] of edgePairs) {
@@ -2266,8 +2364,8 @@ def build_interactive_lattice_html(lattice) -> str:
       // spine, INCLUDING the two R-only corner vertices. This exactly
       // reproduces the R/Rdag assignments in the uploaded bent example.
       const firstUp=sDirectedTriangleUp(base[0],base[1],pairs[0].apex);
-      const s1First=firstUp?'RX':'XR';
-      const first=(anyonKind==='s1-bent'||anyonKind==='s1')?s1First:(s1First==='RX'?'XR':'RX');
+      const sFirst=firstUp?'RX':'XR';
+      const first=(anyonKind==='s')?sFirst:(sFirst==='RX'?'XR':'RX');
       const gateOrder=new Map(uniqueBase.map((q,i)=>[q,i%2===0?first:(first==='XR'?'RX':'XR')]));
       return {xIds:[...xSet],pairs,gateOrder,corners:[...corners],closed};
     }
@@ -2286,76 +2384,15 @@ def build_interactive_lattice_html(lattice) -> str:
         for (const edge of sStraightNeighbors.values()) {all.add(edge.left);all.add(edge.right);}
         return [...all].filter(id=>canPlaceSOnQubit(id));
       }
-      const last=sBasePath[sBasePath.length-1];
-      if (isAcuteSGuide()) {
-        if (sBasePath.length>=6 && sBasePath[0]===last)return [];
-        return (sSiteNeighbors.get(last)||[]).filter(id=>canPlaceSOnQubit(id) &&
-          !!sAcuteExtension(sBasePath,id));
-      }
-      return (sSiteNeighbors.get(last)||[]).filter(id=>{
-        if (sBasePath.includes(id) || !canPlaceSOnQubit(id)) return false;
-        if (!sStraightNeighbors.has(pairKey(last,id))) return false;
-        if (sBasePath.length>=2 && !sSameVector(
-          [sBasePath[sBasePath.length-2],last],[last,id]
-        )) return false;
-        return true;
-      });
+      const last=sBasePath.at(-1);
+      if(sBasePath.length>=6 && sBasePath[0]===last)return [];
+      return (sSiteNeighbors.get(last)||[]).filter(id=>canPlaceSOnQubit(id) &&
+        !!sAcuteExtension(sBasePath,id));
     }
 
-    function buildSSpine(base) {
-      if(isAcuteSGuide())return buildBentSSpine(base);
-      if (base.length<2) return {xIds:[],pairs:[],gateOrder:new Map()};
-      const xIds=new Set(base),gateOrder=new Map(),pairs=[];
-      for (let i=0;i<base.length-1;i++) {
-        if (i>0 && !sSameVector([base[i-1],base[i]],[base[i],base[i+1]])) return null;
-        const tri=sStraightNeighbors.get(pairKey(base[i],base[i+1]));
-        if (!tri) return null;
-        if (!canPlaceSOnQubit(tri.apex)) return null;
-        xIds.add(tri.apex);pairs.push(tri);
-        // Determine UP/DOWN relative to the user-selected travel direction.
-        // This corrects the previous diagonal mapping, which used the
-        // physical triangle's horizontal-base orientation instead.
-        const orientedUp=sDirectedTriangleUp(base[i],base[i+1],tri.apex);
-        if (orientedUp===null) return null;
-        // User's original String 1 convention: for a directed edge with
-        // triangle apex on its left (UP), the first qubit has RX and the
-        // second has XR. String 2 is its conjugate pattern on that SAME edge.
-        // DOWN swaps RX and XR. This is the sole generator used by both
-        // the main editor and the microscopic R workbench.
-        const string1First = orientedUp ? 'RX' : 'XR';
-        const firstOrder = (anyonKind==='s1-legacy' || anyonKind==='s1-manual') ? string1First
-          : (string1First==='RX' ? 'XR' : 'RX');
-        const nextOrder=firstOrder==='XR'?'RX':'XR';
-        for (const [q,order] of [[base[i],firstOrder],[base[i+1],nextOrder]]) {
-          if (gateOrder.has(q)&&gateOrder.get(q)!==order) return null;
-          gateOrder.set(q,order);
-        }
-      }
-      return {xIds:[...xIds],pairs,gateOrder};
-    }
+    function buildSSpine(base) {return buildBentSSpine(base);}
 
-    // Both saved manual spines follow the Red → Blue → Green cycle. Use that
-    // orientation for the CZ layer on every arm, including a reverse traversal.
-    // The local rotations still come from the geometric XR/RX assignments.
-    function manualSDecorations(built) {
-      const rank = {Red:0, Green:1, Blue:2};
-      const spine = [...built.gateOrder.keys()];
-      if (spine.length<2) return [];
-      const nextColor = {Red:"Blue", Blue:"Green", Green:"Red"};
-      if (nextColor[siteById.get(spine[0]).colorName]!==siteById.get(spine[1]).colorName)
-        spine.reverse();
-      const pairs = [];
-      for (let i=0; i<spine.length; i++) {
-        const first = rank[siteById.get(spine[i]).colorName];
-        for (let j=i+1; j<spine.length; j++) {
-          if (first >= rank[siteById.get(spine[j]).colorName])
-            pairs.push([spine[i], spine[j]]);
-        }
-      }
-      return pairs;
-    }
-
-    // Fixed cyclic CZ decoration for the MAIN s1/s2 choices (no GF(2)).
+    // The only semion CZ rule: fixed C01 cyclic dressing (no GF(2) search).
     // Read the entire directed spine, including X-free acute-corner vertices.
     // Use the qubits' ACTUAL lattice colours; this need not remain a simple
     // RGB cycle across a bend (q343 Blue -> q311 Red in the reference path).
@@ -2378,183 +2415,8 @@ def build_interactive_lattice_html(lattice) -> str:
       return result;
     }
 
-    // Joint three-colour CZ search for the original s1/s2.
-    // Every CZ joins TWO X sites selected on the physical ribbon, with no
-    // distance restriction.  This differs from merely concatenating three
-    // separate single-colour m-string decorations.
-    //
-    // Exact criterion: for each non-endpoint complete star s, the ordered
-    // circuit U must obey U† A_s U = + A_s Π_t B_t.  Residual Z strings are
-    // reduced modulo the full complete-Bt span, and the overall sign is
-    // included in the GF(2) equations.  The original XR/RX phase pattern is
-    // held fixed.  A star touching an odd number of R sites is classified
-    // as an endpoint-region star and is not required to be +1.
     function compileSDecorations(built) {
-      if (isCyclicSGuide()) return cyclicSDecorations(built);
-      if (isManualSGuide()) return manualSDecorations(built);
-      const xs=built.xIds;
-      if (!xs.length) return [];
-
-      // With just one triangular segment (two base sites), the string is
-      // an unresolved short prefix.  Not all non-endpoint constraints can
-      // yet be satisfied by CZs whose endpoints lie on this tiny ribbon.
-      if (built.gateOrder.size < 3) return [];
-
-      const localEvents=[];
-      if (isBentSGuide()) {
-        // Bent examples: all physical X first, R/Rdag on *every* spine
-        // vertex including the two X-free corners, and CZ last.
-        for(const q of xs)localEvents.push({type:'X',q});
-        for(const [q,order] of built.gateOrder)
-          localEvents.push({type:order==='XR'?'Rdag':'R',q});
-      } else for (const q of xs) {
-        const order=built.gateOrder.get(q);
-        if (order==="XR") {
-          localEvents.push({type:"R",q});
-          localEvents.push({type:"X",q});
-        } else if (order==="RX") {
-          localEvents.push({type:"X",q});
-          localEvents.push({type:"R",q});
-        } else {
-          localEvents.push({type:"X",q});
-        }
-      }
-      const phaseSites=new Set(built.gateOrder.keys());
-      const bulkStars=[];
-      for (const star of starData) {
-        const rotations=star.x_qubits.filter(q=>phaseSites.has(q)).length;
-        if ((rotations%2)===0) bulkStars.push(star);
-      }
-      // Each star occupies its own disjoint bit block.  One extra bit in
-      // that block records the sign (-1) of the scalar i^phase.
-      const width=maxQubitId+2;
-      const offsets=new Map(bulkStars.map((s,i)=>[s.id, BigInt(i*width)]));
-      const signOffset=BigInt(maxQubitId+1);
-      let target=0n;
-      for (const star of bulkStars) {
-        const ring=star.inner_qubits;
-        const ringIndex=new Map(ring.map((q,i)=>[q,i]));
-        const tips=new Set(star.x_qubits);
-        let zMask=0n, phase=0;
-        for (let j=localEvents.length-1;j>=0;j--) {
-          const ev=localEvents[j], q=ev.q;
-          if ((ev.type==="R" || ev.type==="Rdag") && tips.has(q)) {
-            zMask ^= qubitBit(q);
-            phase=(phase+(ev.type==='R'?1:3))%4;
-          } else if (ev.type==="X") {
-            if ((zMask & qubitBit(q))!==0n) phase=(phase+2)%4;
-            if (ringIndex.has(q)) {
-              const i=ringIndex.get(q);
-              zMask ^= qubitBit(ring[(i+ring.length-1)%ring.length]);
-              zMask ^= qubitBit(ring[(i+1)%ring.length]);
-            }
-          }
-        }
-        // For an even number of R rotations the total phase must be real;
-        // CZ conjugations can only alter it by two powers of i.
-        if (phase%2) return null;
-        const shift=offsets.get(star.id);
-        target ^= reduceTriangleMask(zMask) << shift;
-        if (phase===2) target ^= 1n<<(shift+signOffset);
-      }
-      if (target===0n) return [];
-
-      const columns=[];
-      // At an acute corner the R-only sites can be indispensable CZ
-      // endpoints. Restricting both ends to X sites makes the reference
-      // 343 -> 311 bend *unsatisfiable* over GF(2).
-      const ordered=[...(isBentSGuide()?new Set([...xs,...phaseSites]):new Set(xs))].sort((a,b)=>a-b);
-      const bentX=new Set(xs);
-      for (let i=0;i<ordered.length;i++) {
-        const a=ordered[i];
-        for (let j=i+1;j<ordered.length;j++) {
-          const b=ordered[j];
-          let column=0n;
-          const intersectA=new Set(eStarIncidence.get(a)||[]);
-          const intersectB=new Set(eStarIncidence.get(b)||[]);
-          for (const starId of intersectA) {
-            const shift=offsets.get(starId);
-            if (shift!==undefined) {
-              column ^= reducedZSingle.get(b)<<shift;
-              if (intersectB.has(starId)) column ^= 1n<<(shift+signOffset);
-              // Bent CZs act AFTER X/R. Conjugating the induced Z through
-              // the prior X layer contributes (-1)^X on the other endpoint.
-              if (isBentSGuide() && bentX.has(b)) column ^= 1n<<(shift+signOffset);
-            }
-          }
-          for (const starId of intersectB) {
-            const shift=offsets.get(starId);
-            if (shift!==undefined) {
-              column ^= reducedZSingle.get(a)<<shift;
-              if (isBentSGuide() && bentX.has(a)) column ^= 1n<<(shift+signOffset);
-            }
-          }
-          if (column!==0n) {
-            const sa=siteById.get(a),sb=siteById.get(b);
-            const dist=Math.hypot(sa.x-sb.x,sa.y-sb.y);
-            columns.push({pair:[a,b],column,dist});
-          }
-        }
-      }
-
-      // Solve the GF(2) equation columns * c = target.  Each selected
-      // variable indicates one CZ.  All phase and Bt-reduction constraints
-      // are enforced simultaneously for every complete bulk star.
-      const pivot=(value)=>value.toString(2).length-1;
-      const basis=new Map(), nullVectors=[];
-      for (let i=0;i<columns.length;i++) {
-        let value=columns[i].column,combo=1n<<BigInt(i);
-        while (value!==0n) {
-          const p=pivot(value),row=basis.get(p);
-          if (row) {value ^= row.vec;combo ^= row.combo;}
-          else {basis.set(p,{vec:value,combo});break;}
-        }
-        if (value===0n) nullVectors.push(combo);
-      }
-      let value=target,selection=0n;
-      while (value!==0n) {
-        const row=basis.get(pivot(value));
-        if (!row) return null;
-        value ^= row.vec;
-        selection ^= row.combo;
-      }
-
-      // Minimize the CZ count within the nullspace.  For short paths we can
-      // enumerate every free-variable choice exactly.  For long ribbons use
-      // a bounded deterministic greedy reduction to keep the UI responsive.
-      function score(mask) {
-        let n=0, length=0;
-        for (let i=0;i<columns.length;i++) {
-          if (mask & (1n<<BigInt(i))) {n++;length+=columns[i].dist;}
-        }
-        return 10000*n+length;
-      }
-      let best=selection,bestScore=score(best);
-      if (nullVectors.length<=11) {
-        for (let pattern=1;pattern<(1<<nullVectors.length);pattern++) {
-          let trial=selection;
-          for (let j=0;j<nullVectors.length;j++) {
-            if (pattern & (1<<j)) trial ^= nullVectors[j];
-          }
-          const s=score(trial);
-          if (s<bestScore) {best=trial;bestScore=s;}
-        }
-      } else {
-        for (let pass=0;pass<3;pass++) {
-          let improved=false;
-          for (const free of nullVectors) {
-            const trial=best^free;
-            const s=score(trial);
-            if (s<bestScore) {best=trial;bestScore=s;improved=true;}
-          }
-          if (!improved)break;
-        }
-      }
-      const result=[];
-      for (let i=0;i<columns.length;i++) {
-        if (best & (1n<<BigInt(i))) result.push(columns[i].pair);
-      }
-      return result;
+      return cyclicSDecorations(built);
     }
 
     // Return the complete stars with no violated B_t in their own cell.
@@ -2599,24 +2461,15 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function sCompiledEvents(built,cz,source="guided-s") {
-      const events = [];
-      const origin = source==="guided-s" ? {source,guideId:sGuideId} : {source};
-      const add = (type,qubits) => events.push({type,qubits:[...qubits],...origin});
-      if (isManualSGuide() || isAcuteSGuide()) {
-        // X R = R† X in this app's phase convention. Thus the original local
-        // XR/RX assignment gives R†/R, respectively, after the X layer.
-        for (const q of built.xIds) add("X",[q]);
-        for (const [q,order] of built.gateOrder) add(order==="XR" ? "Rdag" : "R",[q]);
-        for (const pair of cz) add("CZ",pair);
-      } else {
-        for (const pair of cz) add("CZ",pair);
-        for (const q of built.xIds) {
-          const order = built.gateOrder.get(q);
-          if (order==="XR") add("R",[q]);
-          add("X",[q]);
-          if (order==="RX") add("R",[q]);
-        }
-      }
+      const events=[];
+      const origin=source==="guided-s" ? {source,guideId:sGuideId} : {source};
+      const add=(type,qubits)=>events.push({type,qubits:[...qubits],...origin});
+      // The single canonical convention is chronological X -> R/R† -> CZ:
+      // written unitary C01 * (R/R† layer) * X layer (rightmost first).
+      // XR shorthand maps to R† after X because X R = R† X.
+      for(const q of built.xIds)add('X',[q]);
+      for(const [q,order] of built.gateOrder)add(order==='XR'?'Rdag':'R',[q]);
+      for(const pair of cz)add('CZ',pair);
       return events;
     }
 
@@ -2783,25 +2636,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const label=anyonName();
       if(sBasePath.length<2)return {ok:true,message:`${label}: no finished ribbon to project.`};
       if(isCyclicSGuide()&&sBasePath.length<3)return {ok:false,message:`${label}: extend to at least three spine vertices before finishing. The two-site prefix cannot satisfy both endpoint projections.`};
-      if(isBentSGuide()) {
-        const closed=sBasePath.at(-1)===sBasePath[0] && sBasePath.length>=6;
-        const present=[...operationLog];
-        const flux=sTriangleSyndrome(present);
-        const clean=new Set(sCleanStarIds(present));
-        const current=mainExactStateFor(present);
-        if(current.dead)return {ok:false,message:`${label}: zero-norm circuit. No projectors added.`};
-        const engine=getMainExactEngine();
-        const bad=starData.filter(st=>clean.has(st.id) && engine.starExpectation(current,st.id)<1-1e-7).map(st=>st.id);
-        const res=`${label}: ${sBasePath.length} path sites, ${sAutoCZ.length} CZ, ${flux.size} B_t=-1 triangles, ${bad.length} nontrivial flux-free A_s stars${bad.length?' ('+bad.slice(0,12).join(',')+')':''}. NO projectors added.`;
-        if(closed && (flux.size || bad.length))return {ok:false,message:`Closed-loop audit FAILED: ${res} Revise the path / CZ solution.`};
-        pushHistory(`finishing ${label} without projections`);
-        sFinishedRibbons.push({guideId:sGuideId,kind:anyonKind,
-          start:sBasePath[0],end:sBasePath.at(-1),
-          startNext:sBasePath[1],endPrev:sBasePath.at(-2),
-          startStarId:null,endStarId:null,startStarIds:[],endStarIds:[],closed});
-        return {ok:true,message:`${closed?'Closed loop':'Open bent ribbon'} completed. ${res}`};
-      }
-      // Main cyclic s1/s2: verify the fixed pattern, NOT a post-hoc CZ solve.
+      // Canonical s/sbar: verify the fixed C01 pattern, NOT a post-hoc CZ solve.
       // On a closed loop all stars must already be +1 and all Bt unexcited;
       // there are no endpoints to project. An invalid loop is reported as
       // invalid, never silently repaired with hidden CZs or projectors.
@@ -2919,17 +2754,12 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function handleSAnyonQubit(siteId) {
-      const plan=isAcuteSGuide()&&sBasePath.length ? sAcuteExtension(sBasePath,siteId):null;
+      const plan=sBasePath.length ? sAcuteExtension(sBasePath,siteId):null;
       const nextBase=plan?plan.path:[...sBasePath,siteId];
       const built=buildSSpine(nextBase);
       if(!built){setStatus(`${anyonName()}: invalid step; bent ribbons require paired 60° turns, no obtuse bends, and alternating rotations.`);return false;}
       let cz=built.xIds.length?compileSDecorations(built):[];
-      // A partial path need not admit a *global* bulk-star solution yet.
-      // In particular, the second corner of a future closed loop can be
-      // temporarily inconsistent until the final edge seals the loop.
-      // Preserve its last valid decoration, and re-solve on every next click.
-      const pendingCZ=isBentSGuide() && cz===null;
-      if(pendingCZ) cz=sAutoCZ.map(pair=>[...pair]);
+      // C01 provides a deterministic CZ layer for every valid spine.
       if(cz===null){setStatus(`${anyonName()}: no CZ dressing can satisfy the bulk-star constraints with the current X/rotation support. This turn was not applied.`);return false;}
       // Recompile only the current unprojected semion prefix.
       // Any previous s ribbons and their completed projectors remain.
@@ -2940,13 +2770,10 @@ def build_interactive_lattice_html(lattice) -> str:
       for(const ev of nextEvents)ev.id=nextOperationId++;
       operationLog=[...previous,...nextEvents];
       const join=sJoinedInterface();
-      sInterfaceStatus=isAcuteSGuide()?(pendingCZ?
-        `Provisional CZ: the incomplete spine has no global solution yet; last valid dressing retained. Extend/close the loop to re-solve. No projectors.`:
-        (plan?.auto!==null&&plan?.auto!==undefined?
-        `Acute turn: q${siteId} automatically continued to q${plan.auto}; both corner sites are R-only. ${isCyclicSGuide()?'RGB CZ pattern; endpoint P+ on Finish.':'No projectors.'}`:
-        (built.closed?`Closed path: ${isCyclicSGuide()?'audit without endpoint projectors':'no projectors'}.`:'' ))):
-        (join?(join.ok?
-        `Connected to ${join.prior.kind} at q${join.old}; X correction and local P+ will be applied on Finish.`:join.note):"");
+      sInterfaceStatus=plan?.auto!==null&&plan?.auto!==undefined
+        ? `Acute turn: q${siteId} automatically continued to q${plan.auto}; both corner sites are R-only. C01 cyclic CZ pattern; endpoint P+ on Finish.`
+        : (built.closed ? 'Closed path: audit without endpoint projectors.'
+          : (join ? (join.ok ? `Connected to ${join.prior.kind} at q${join.old}; interface check on Finish.` : join.note) : ''));
       czPairs=operationLog.filter(ev=>ev.type==="CZ").map(ev=>[...ev.qubits]);
       for(const q of sGuidedX)syncVisibleLocalOp(q);
       sCandidateCache=null;
@@ -3021,7 +2848,8 @@ def build_interactive_lattice_html(lattice) -> str:
         setStatus(options.length ? `${anyonName()}: click a gold diamond between paired qubits. Choose the shared ribbon, not two independent paths.${isFGuide() ? " The first-colour Z string is appended last." : ""}`
           : `${anyonName()}: no complete interior paired bonds are available for this path. Increase the lattice size or choose another location.`);
       } else if (isSGuide()) {
-        setStatus(options.length ? `${anyonName()}: select a highlighted start, including qubits on earlier X/XR/RX strings. Extend horizontally or diagonally; overlapping gates accumulate. ${isCyclicSGuide()?'60° acute turns auto-append the next site; R-only corners, deterministic RGB cyclic CZs, and endpoint P+ on Finish.':isBentSGuide()?'Legacy 60° acute turns auto-append next site; R-only corners and GF(2) CZ solving, NO projectors.':isManualSGuide()?'The guide applies X, then R/R†, then the manual CZ pattern.':'XR/RX, tip X, and joint CZ dressing are automatic.'}`
+        setStatus(options.length
+          ? `${anyonName()}: select a highlighted start. Straight segments and paired acute turns use the C01 RGB cyclic CZ dressing, R-only corners, and endpoint P+ on Finish.`
           : `${anyonName()}: no interior straight Kagome line is available.`);
       } else if (isSingleMagneticGuide()) {
         setStatus(options.length
@@ -3117,9 +2945,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const pathText=anyonQubits.join(" → ");
       if (isSGuide()) {
         const connection=sInterfaceStatus ? ` ${sInterfaceStatus}` : "";
-        setStatus(isAcuteSGuide()?
-          `${anyonName()}: ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} ${isCyclicSGuide()?'cyclic':'solved'} CZ. ${isCyclicSGuide()?'Finish audits middle stars and projects only nontrivial clean endpoints.':'NO projectors.'} ${connection} ${next.length} acute/straight extension(s) available.`:
-          `${anyonName()} (${sDirectionLabel()}): ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} CZ. On Finish: first clear interface B_t with local X (when joined), then P+ every clean star near the start/interface and final endpoint.${connection} ${next.length} extension(s) available.`);
+        setStatus(`${anyonName()}: ${sBasePath.length} spine points, ${sGuidedX.length} X, ${sAutoCZ.length} C01 cyclic CZ. Finish audits the bulk and projects nontrivial clean endpoints. ${connection} ${next.length} valid extensions.`);
       } else if (isMultiElectricGuide()) {
         const components=eMultiColors.map(color=>`${color}: ${eMultiPaths[color].qubits.length} Z`).join(' · ');
         setStatus(`${anyonName()} composite e paths: ${components}. All Z gates remain chronological, including overlaps with earlier operations. ${next.length} highlighted extensions available.`);
@@ -3387,9 +3213,9 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function updateProjectorPanel() {
-      const projectors = operationLog.filter(ev => ev.type === "P");
+      const projectors = operationLog.filter(ev => ev.type === "P" || ev.type === "SP");
       if (!projectors.length) {
-        projectorContent.innerHTML = '<span class="expectation-intro">No star projectors have been applied. Select P+ or P- above, then click a complete star.</span>';
+        projectorContent.innerHTML = '<span class="expectation-intro">No projectors have been applied. Choose P± for a star, or s± for a three-star triangle.</span>';
         return;
       }
       try {
@@ -3409,7 +3235,9 @@ def build_interactive_lattice_html(lattice) -> str:
           const value = ev.sign === 1 ? "+1" : "−1";
           const prob = p === undefined ? "unavailable" : (p < 1e-6 ? p.toExponential(4) : p.toFixed(6));
           const weight = p > 0 ? (1/Math.sqrt(p)).toPrecision(6) : "undefined";
-          return `<div class="projection-entry"><span class="projection-${ev.sign===1?"plus":"minus"}">#${i+1}: P${sign} on A${ev.starId}${ev.autoInterface?" (s interface)":ev.autoSemion?" (s endpoint)":""}</span> (outcome ${value})<div>Conditional probability p = ${prob}; normalization 1/√p = ${weight}</div></div>`;
+          const label=ev.type==='SP'?`s${sign} on ${semionTriangleById.get(ev.spTriangleId)?.orientation||'?'} three-star triangle ${ev.spTriangleId}`:
+            `P${sign} on A${ev.starId}${ev.autoInterface?' (s interface)':ev.autoSemion?' (s endpoint)':''}`;
+          return `<div class="projection-entry"><span class="projection-${ev.sign===1?'plus':'minus'}">#${i+1}: ${label}</span> (outcome ${value})<div>Conditional probability p = ${prob}; normalization 1/√p = ${weight}</div></div>`;
         }).join("");
         projectorContent.innerHTML = failedBranch + summary + (showDetails ? '<details><summary>All individual projections</summary>' + html + '</details>' : html) + '<p class="expectation-note">Each successful projection is normalized before subsequent gates. Probabilities are conditional on earlier postselections. The reference state is the same finite open-patch state used in the R calculation workbench.</p>';
       } catch (error) {
@@ -3459,11 +3287,19 @@ def build_interactive_lattice_html(lattice) -> str:
         try {
           const engine=getMainExactEngine(),state=mainExactStateFor();
           const raw=engine.copy(state);
-          raw.logScale+=state.logSuccess/2;
+          engine.scale(raw,state.logSuccess/2);
           const acted=engine.copy(raw);
-          engine.applyStar(acted,obj.id);
+          if(acted.composite)for(const part of acted.parts)engine.applyStar(part,obj.id);
+          else engine.applyStar(acted,obj.id);
           const numerator=engine.innerExact(acted,raw,true);
           const denominator={zero:false,power:state.logSuccess,phase8:0};
+          if(numerator.aggregate){
+            const value=rSymComplex(numerator).re/(2**state.logSuccess);
+            expectationContent.innerHTML=`<strong>${obj.color} star A<sub>${obj.id}</sub></strong>
+              <p class="expectation-result">⟨A<sub>${obj.id}</sub>⟩ = ${formatMainValue(value)}</p>
+              <p>Exact coherent spectral-projector contraction: numerator ${ipExactHTML(numerator)}; raw state norm² ${ipExactHTML({zero:false,power:state.logSuccess,phase8:0})}.</p>`;
+            return;
+          }
           const normalized=numerator.zero?{zero:true,power:-Infinity,phase8:0}
             :{zero:false,power:numerator.power-denominator.power,phase8:numerator.phase8};
           const complex=rSymComplex(normalized);
@@ -3507,6 +3343,13 @@ def build_interactive_lattice_html(lattice) -> str:
           ${calc.inSpan&&calc.phasePower%2!==0?'<p class="expectation-note">Consistency warning: an odd imaginary phase survived the B reduction. Check the reference state/boundary assumptions.</p>':''}
           <p class="expectation-note">Uses all complete triangle constraints on the open patch, matching the existing violation checker. Star IDs are internal to this lattice size.</p>`;
       } else {
+        if(postselected){
+          const value=triangleExpectation(obj);
+          expectationContent.innerHTML=`<strong>${obj.color} B<sub>${obj.id}</sub></strong>
+            <p class="expectation-result">⟨B<sub>${obj.id}</sub>⟩ = ${formatMainValue(value)}</p>
+            <p>Computed by exact coherent contraction of the postselected state (including every s± projector), not by counting X gates alone.</p>`;
+          return;
+        }
         const calc=traceTriangleExpectation(obj);
         const items=calc.hits.map(hit=>`<li>Gate #${hit.number}: X<sub>${hit.q}</sub> anticommutes with B<sub>${obj.id}</sub> → sign flips.</li>`).join("");
         const sign=calc.value===1?'+':'−';
@@ -3554,8 +3397,45 @@ def build_interactive_lattice_html(lattice) -> str:
       return true;
     }
 
+    function selectHamiltonianPoint(x,y) {
+      if (!isHamiltonianMode()) return false;
+      const isStar=currentMode==='A', objects=isStar?starData:triangleData;
+      const eligible=objects.filter(obj=>polygonContains(x,y,isStar?obj.inner_qubits:obj.qubits));
+      if(!eligible.length){setStatus(`Click inside a complete ${isStar?'star hexagon':'small triangle'} to apply ${isStar?'Aₛ':'Bₜ'}.`);return false;}
+      eligible.sort((a,b)=>Math.hypot(a.center[0]-x,a.center[1]-y)-Math.hypot(b.center[0]-x,b.center[1]-y));
+      const obj=eligible[0], ev=isStar
+        ? {type:'A',qubits:[],starId:obj.id,source:'manual'}
+        : {type:'B',qubits:[],triangleId:obj.id,source:'manual'};
+      pushHistory(`applying ${isStar?'Aₛ':'Bₜ'} at ${isStar?'star':'triangle'} ${obj.id}`);
+      operationLog.push({id:nextOperationId++,...ev});
+      mainExactKey=null;mainExactState=null;mainStarExpectationCache.clear();
+      render();
+      setStatus(`Applied ${isStar?'Aₛ':'Bₜ'} at ${isStar?'star A':'triangle B'}${obj.id}. This is a unitary operator, not a postselection.`);
+      return true;
+    }
+
     function selectProjectorPoint(x,y) {
       if (!isProjectorMode()) return false;
+      if (isSemionProjectorMode()) {
+        const candidates=semionBigTriangles.filter(t=>inSemionTriangle(x,y,t))
+          .sort((a,b)=>Math.hypot(a.center[0]-x,a.center[1]-y)-Math.hypot(b.center[0]-x,b.center[1]-y));
+        if(!candidates.length){setStatus('Click within a highlighted three-star up/down triangle.');return false;}
+        const t=candidates[0],sign=currentMode==='S_PLUS'?1:-1;
+        const projected=semionProjectorEvent(t,sign);
+        try {
+          const preview=mainExactStateFor([...operationLog,projected]);
+          const p=preview.projectionLog.at(-1)?.p??0;
+          if(preview.dead||!(p>1e-12)){
+            setStatus(`Impossible s${sign===1?'+':'−'} outcome on ${t.orientation} three-star triangle ${t.id}: probability 0. No operation added.`);
+            return false;
+          }
+          pushHistory(`postselect s${sign===1?'+':'−'} on ${t.orientation} triangle ${t.id}`);
+          operationLog.push({id:nextOperationId++,...projected});
+          mainExactKey=mainEventKey(operationLog);mainExactState=preview;mainStarExpectationCache.clear();
+          render();setStatus(`Applied s${sign===1?'+':'−'}=(I${sign===1?'+':'−'}O+O²${sign===1?'+':'−'}O³)/4 on the ${t.orientation} three-star triangle (A${t.starIds.join(', A')}); p=${p.toPrecision(6)}.`);
+          return true;
+        }catch(error){setStatus(`Semion projector was not applied: ${error.message}`);return false;}
+      }
       const eligible = starData.filter(star => polygonContains(x,y,star.inner_qubits));
       if (!eligible.length) {
         setStatus("Click inside a complete star hexagon, or its marked center, to project that star.");
@@ -3611,6 +3491,33 @@ def build_interactive_lattice_html(lattice) -> str:
     }
 
     function triangleExpectation(triangle) {
+      if(hasMainProjectors()){
+        // All individual non-X gates and star projectors commute with B_t.
+        // A spectral loop projector commutes with B_t precisely when its loop
+        // flips an even number of B_t's three physical qubits. In that case
+        // B_t remains a definite eigenvalue and no costly contraction is needed.
+        const onTriangle=new Set(triangle.qubits);
+        let eigenvalue=1,definite=true;
+        for(const ev of operationLog) {
+          if(ev.type==='X' && onTriangle.has(ev.qubits[0]))eigenvalue=-eigenvalue;
+          else if(ev.type==='SP') {
+            const loop=semionLoopAt(validateSemionTriangle(ev.spTriangleId,ev.starIds));
+            let parity=0;
+            for(const g of loop)if(g.type==='X' && onTriangle.has(g.qubits[0]))parity^=1;
+            if(parity){definite=false;break;}
+          }
+        }
+        if(definite)return eigenvalue;
+        const engine=getMainExactEngine(),state=mainExactStateFor();
+        if(state.dead)return NaN;
+        const acted=engine.copy(state);
+        for(const q of triangle.qubits){
+          if(acted.composite)for(const part of acted.parts)engine.gate(part,{type:'Z',qubits:[q]});
+          else engine.gate(acted,{type:'Z',qubits:[q]});
+        }
+        const z=engine.overlap(acted,state);
+        return Math.abs(z.re)<1e-11?0:z.re/engine.normSquared(state);
+      }
       const triangleSet = new Set(triangle.qubits);
       let sign = 1;
 
@@ -3629,12 +3536,33 @@ def build_interactive_lattice_html(lattice) -> str:
       return sign;
     }
 
+    let starTouchSignature=null,starTouchedSites=null;
+    function starUntouchedByGates(star) {
+      const signature=mainEventKey(operationLog);
+      if(starTouchSignature!==signature) {
+        const touched=new Set();
+        for(const ev of operationLog) {
+          // All complete A_s commute, so an A_s projector cannot alter a
+          // different star already fixed at +1 by the reference state.
+          if(ev.type==='P')continue;
+          const gates=ev.type==='SP'?semionLoopAt(validateSemionTriangle(ev.spTriangleId,ev.starIds)):[ev];
+          for(const g of gates)for(const q of (g.qubits||[]))touched.add(q);
+        }
+        starTouchSignature=signature;starTouchedSites=touched;
+      }
+      return [...star.x_qubits,...star.inner_qubits].every(q=>!starTouchedSites.has(q));
+    }
     function starExpectation(star, events = operationLog) {
-      if (events === operationLog && hasMainProjectors(events)) {
-        const state = mainExactStateFor();
+      if (hasMainProjectors(events) || events.some(ev=>ev.type==='A'||ev.type==='B')) {
+        const state = events===operationLog?mainExactStateFor():getMainExactEngine().run(events);
         if (state.dead) return NaN;
+        if (events!==operationLog) return getMainExactEngine().starExpectation(state,star.id);
         if (!mainStarExpectationCache.has(star.id)) {
-          let result = getMainExactEngine().starExpectation(state,star.id);
+          // If every unitary gate and every spectral projector acts on
+          // disjoint physical qubits, this complete star commutes with the
+          // whole circuit and is still exactly +1. This remains true even
+          // if remote projectors postselect an entangled state.
+          let result=starUntouchedByGates(star)?1:getMainExactEngine().starExpectation(state,star.id);
           if (Math.abs(result-1)<1e-10) result=1;
           if (Math.abs(result+1)<1e-10) result=-1;
           if (Math.abs(result)<1e-10) result=0;
@@ -3834,13 +3762,24 @@ def build_interactive_lattice_html(lattice) -> str:
 
       // Selection outlines only: clicking one of these hexagons triggers
       // the active +/- projector. Previous projections remain visible.
-      if (isProjectorMode()) {
+      if (isStarProjectorMode()||currentMode==='A') {
         for (const star of starData) {
           shapes.push({type:"path",path:polygonPath(star.inner_qubits),
             xref:"x",yref:"y",layer:"above",
             fillcolor:"rgba(37,99,235,0.018)",
             line:{color:"rgba(37,99,235,0.32)",width:1,dash:"dot"}});
         }
+      }
+      if (currentMode==='B') for(const t of triangleData)shapes.push({
+        type:'path',path:polygonPath(t.qubits),xref:'x',yref:'y',layer:'above',
+        fillcolor:'rgba(13,148,136,.015)',line:{color:'rgba(13,148,136,.46)',width:1.2,dash:'dot'}});
+      if (isSemionProjectorMode()) for(const t of semionBigTriangles)shapes.push({
+        type:'path',path:semionTrianglePath(t),xref:'x',yref:'y',layer:'above',
+        fillcolor:'rgba(13,148,136,.014)',line:{color:'rgba(13,148,136,.40)',width:1.4,dash:'dot'}});
+      if (operatorVisibility.P) for(const ev of operationLog) if(ev.type==='SP') {
+        const t=semionTriangleById.get(ev.spTriangleId);
+        if(t)shapes.push({type:'path',path:semionTrianglePath(t),xref:'x',yref:'y',layer:'above',
+          fillcolor:'rgba(13,148,136,.06)',line:{color:ev.sign===1?'#0d9488':'#db2777',width:2.4}});
       }
       if (operatorVisibility.P) {
         const last=new Map();
@@ -4251,7 +4190,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
       traces.push(...buildMPairGuideTraces());
 
-      if (isProjectorMode()) {
+      if (isStarProjectorMode()) {
         traces.push({name:"projection-centers",type:"scatter",mode:"markers",
           x:starData.map(s=>s.center[0]),y:starData.map(s=>s.center[1]),
           customdata:starData.map(s=>s.id),
@@ -4260,11 +4199,35 @@ def build_interactive_lattice_html(lattice) -> str:
           hovertemplate:"<b>Project complete star A%{customdata}</b><extra></extra>",
           showlegend:false});
       }
+      if (isHamiltonianMode()) {
+        const isStar=currentMode==='A', objects=isStar?starData:triangleData;
+        const point=obj=>isStar?obj.center:operatorTriangleTarget(obj);
+        traces.push({name:isStar?'hamiltonian-star-targets':'hamiltonian-triangle-targets',type:'scatter',mode:'markers',
+          x:objects.map(obj=>point(obj)[0]),y:objects.map(obj=>point(obj)[1]),
+          customdata:objects.map(obj=>obj.id),marker:{size:12,symbol:isStar?'diamond':'triangle-up',
+            color:'rgba(13,148,136,.54)',line:{width:1,color:'#0f766e'}},
+          hovertemplate:(isStar?'Apply Aₛ on star A':'Apply Bₜ on triangle B')+'%{customdata}<extra></extra>',
+          showlegend:false});
+      }
+      if (isSemionProjectorMode())traces.push({name:'semion-projection-centers',type:'scatter',mode:'markers',
+        x:semionBigTriangles.map(t=>t.center[0]),y:semionBigTriangles.map(t=>t.center[1]),
+        customdata:semionBigTriangles.map(t=>t.id),marker:{size:12,symbol:'triangle-up',color:'rgba(13,148,136,.45)'},
+        hovertemplate:'Three-star %{customdata}: click inside to postselect s±<extra></extra>',showlegend:false});
       if (operatorVisibility.P) {
         const latest = new Map();
         for (const ev of operationLog) if (ev.type === "P") latest.set(ev.starId,ev.sign);
         const used=[...latest].map(([id,sign])=>({star:starById.get(id),sign})).filter(x=>x.star);
         const erasingProjectors = currentMode === "ERASE";
+        const spectral=operationLog.filter(ev=>ev.type==='SP').map(ev=>({t:semionTriangleById.get(ev.spTriangleId),sign:ev.sign})).filter(x=>x.t);
+        if(spectral.length)traces.push({name:'applied-semion-projectors',type:'scatter',
+          mode:erasingProjectors?'markers+text':'text',
+          x:spectral.map(x=>x.t.center[0]),y:spectral.map(x=>x.t.center[1]),
+          customdata:spectral.map(x=>x.t.id),
+          marker:{size:30,color:'rgba(13,148,136,.09)',line:{width:1,color:'#0f766e'}},
+          text:spectral.map(x=>'s'+(x.sign===1?'+':'−')),textfont:{size:17,color:'#0f766e'},
+          textposition:'middle center',showlegend:false,
+          hoverinfo:erasingProjectors?'all':'skip',
+          hovertemplate:erasingProjectors?'Erase semion projectors on triangle △%{customdata}<extra></extra>':undefined});
         if (used.length) traces.push({name:"applied-projectors",type:"scatter",
           mode:erasingProjectors?"markers+text":"text",
           x:used.map(x=>x.star.center[0]),y:used.map(x=>x.star.center[1]),
@@ -4277,6 +4240,28 @@ def build_interactive_lattice_html(lattice) -> str:
           hovertemplate:erasingProjectors
             ?"<b>Erase all projectors on star A%{customdata}</b><extra></extra>"
             :undefined,
+          showlegend:false});
+      }
+
+      // Show acting Aₛ/Bₜ operators as distinct labels, separate from violation overlays.
+      // The exact chronological multiplicities remain in operationLog and Display Op.
+      for(const type of ['A','B']) {
+        const found=new Map();
+        for(const ev of operationLog)if(ev.type===type){
+          const id=type==='A'?ev.starId:ev.triangleId;
+          found.set(id,(found.get(id)||0)+1);
+        }
+        const hits=[...found].map(([id,count])=>({id,count,obj:(type==='A'?starById:triangleById).get(id)})).filter(x=>x.obj);
+        if(!hits.length)continue;
+        const point=h=>type==='A'?h.obj.center:operatorTriangleTarget(h.obj);
+        const erase=currentMode==='ERASE';
+        traces.push({name:type==='A'?'applied-hamiltonian-stars':'applied-hamiltonian-triangles',
+          type:'scatter',mode:erase?'markers+text':'text',
+          x:hits.map(h=>point(h)[0]),y:hits.map(h=>point(h)[1]),
+          customdata:hits.map(h=>h.id),marker:{size:28,color:'rgba(13,148,136,.11)',line:{width:1,color:'#0f766e'}},
+          text:hits.map(h=>(type==='A'?'Aₛ':'Bₜ')+(h.count>1?'×'+h.count:'')),
+          textfont:{size:15,color:'#0f766e'},textposition:'middle center',
+          hoverinfo:erase?'all':'skip',hovertemplate:erase?'Erase '+type+' on '+(type==='A'?'star':'triangle')+' %{customdata}<extra></extra>':undefined,
           showlegend:false});
       }
 
@@ -4326,6 +4311,7 @@ def build_interactive_lattice_html(lattice) -> str:
       updateTrackedTable();
       updateExpectationPanel();
       updateProjectorPanel();
+      updatePlaygroundOperatorEquation();
     }
 
     function describeConnectedCZs(siteId, pairs) {
@@ -4395,6 +4381,16 @@ def build_interactive_lattice_html(lattice) -> str:
       setStatus(`Applied CZ to qubits ${a} and ${b}.`);
     }
 
+    function handleEraseHamiltonian(type,id) {
+      if(!['A','B'].includes(type))return;
+      const count=operationLog.filter(ev=>ev.type===type&&(type==='A'?ev.starId===id:ev.triangleId===id)).length;
+      if(!count)return;
+      pushHistory(`erasing ${count} ${type==='A'?'Aₛ':'Bₜ'} operator${count===1?'':'s'} on ${id}`);
+      operationLog=operationLog.filter(ev=>!(ev.type===type&&(type==='A'?ev.starId===id:ev.triangleId===id)));
+      mainExactKey=null;mainExactState=null;mainStarExpectationCache.clear();
+      render();setStatus(`Erased ${count} ${type==='A'?'Aₛ':'Bₜ'} operator${count===1?'':'s'} on ${type==='A'?'star':'triangle'} ${id}.`);
+    }
+
     function handleEraseProjector(starId) {
       if (!starById.has(starId)) return;
       const count = operationLog.filter(ev => ev.type === "P" && ev.starId === starId).length;
@@ -4425,6 +4421,15 @@ def build_interactive_lattice_html(lattice) -> str:
       setStatus(`Erased ${count} projector${count===1?"":"s"} on A${starId}.`);
     }
 
+    function handleEraseSemionProjector(triangleId) {
+      const count=operationLog.filter(ev=>ev.type==='SP' && ev.spTriangleId===triangleId).length;
+      if(!count)return;
+      pushHistory('erasing s projectors on three-star triangle '+triangleId);
+      operationLog=operationLog.filter(ev=>!(ev.type==='SP' && ev.spTriangleId===triangleId));
+      mainExactKey=null;mainExactState=null;mainStarExpectationCache.clear();
+      render();
+      setStatus(`Erased ${count} s-projector${count===1?'':'s'} on three-star triangle ${triangleId}.`);
+    }
     function handleErase(siteId) {
       const existingOp = localOps.get(siteId) || null;
       const hasR = operationLog.some(ev=>(ev.type==="R"||ev.type==="Rdag") && ev.qubits.length===1 && ev.qubits[0]===siteId);
@@ -4591,15 +4596,21 @@ def build_interactive_lattice_html(lattice) -> str:
       const state=record.state;
       if(!state || !Array.isArray(state.operationLog) || state.operationLog.length>60000)
         throw Error('Invalid or oversized operation list in saved state.');
-      const validGates=new Set(['X','Z','R','Rdag','CZ','P']);
+      const validGates=new Set(['X','Z','R','Rdag','CZ','P','SP','A','B']);
       for(const ev of state.operationLog) {
         if(!ev || !validGates.has(ev.type) || !Array.isArray(ev.qubits))throw Error(`Invalid gate in state ${name}.`);
-        const arity=ev.type==='CZ'?2:(ev.type==='P'?0:1);
+        const arity=ev.type==='CZ'?2:(['P','SP','A','B'].includes(ev.type)?0:1);
         if(ev.qubits.length!==arity || ev.qubits.some(q=>!Number.isInteger(q)||!siteById.has(q)))
           throw Error(`Invalid physical qubits in state ${name}.`);
         if(ev.type==='CZ' && ev.qubits[0]===ev.qubits[1])throw Error('CZ cannot connect a qubit to itself.');
         if(ev.type==='P' && (!starById.has(ev.starId) || ![1,-1].includes(ev.sign)))
           throw Error(`Invalid star postselection in state ${name}.`);
+        if(ev.type==='A' && !starById.has(ev.starId))throw Error(`Invalid Aₛ star in state ${name}.`);
+        if(ev.type==='B' && !triangleById.has(ev.triangleId))throw Error(`Invalid Bₜ triangle in state ${name}.`);
+        if (ev.type==='SP') {
+          validateSemionTriangle(ev.spTriangleId,ev.starIds);
+          if(![1,-1].includes(ev.sign))throw Error('Invalid semion-projector sign.');
+        }
       }
       return {id:record.id||newSavedId(),name,savedAt:typeof record.savedAt==='string'?record.savedAt:new Date().toISOString(),
         state:deepClone(state)};
@@ -4721,6 +4732,9 @@ def build_interactive_lattice_html(lattice) -> str:
     function formatSavedEvent(ev) {
       const ids=(ev.qubits||[]).map(q=>'q'+q).join(', ');
       if(ev.type==='P')return `P${ev.sign===1?'+':'−'} on star A${ev.starId}${ev.autoSemion?' (automatic s)':''}`;
+      if(ev.type==='SP')return `s${ev.sign===1?'+':'−'} on ${validateSemionTriangle(ev.spTriangleId,ev.starIds).orientation} triangle (stars ${ev.starIds.join(',')})`;
+      if(ev.type==='A')return `Aₛ on star A${ev.starId}`;
+      if(ev.type==='B')return `Bₜ on triangle B${ev.triangleId}`;
       if(ev.type==='CZ')return `CZ(${ids})`;
       return `${ev.type==='Rdag'?'R†':ev.type}(${ids})${ev.autoInterfaceCorrection?' (interface correction)':''}`;
     }
@@ -4742,7 +4756,7 @@ def build_interactive_lattice_html(lattice) -> str:
     function validateDesignedOperator(ev) {
       if (!ev || typeof ev !== 'object' || Array.isArray(ev)) throw Error('Invalid proposed operator.');
       const kind=ev.type, qubits=ev.qubits;
-      if (!['X','Y','Z','R','Rdag','CZ','P','A','B','I','PLUS','MINUS','SCALAR','DIVIDE','LPAREN','RPAREN','REF'].includes(kind) || !Array.isArray(qubits))
+      if (!['X','Y','Z','R','Rdag','CZ','P','SP','A','B','I','PLUS','MINUS','SCALAR','DIVIDE','LPAREN','RPAREN','REF'].includes(kind) || !Array.isArray(qubits))
         throw Error('Unknown proposed operator type.');
       const arity=kind==='CZ'?2:(['X','Y','Z','R','Rdag'].includes(kind)?1:0);
       if (qubits.length!==arity || qubits.some(q=>!Number.isInteger(q)||!siteById.has(q)))
@@ -4766,6 +4780,11 @@ def build_interactive_lattice_html(lattice) -> str:
         if (![1,-1].includes(ev.sign)) throw Error('Projector sign must be +1 or −1.');
         result.sign=ev.sign;
       }
+      if (kind==='SP') {
+        const t=validateSemionTriangle(ev.spTriangleId,ev.starIds);
+        if (![1,-1].includes(ev.sign))throw Error('s projector requires sign ±1.');
+        result.spTriangleId=t.id;result.starIds=[...t.starIds];result.sign=ev.sign;
+      }
       if (kind==='B') {
         if (!Number.isInteger(ev.triangleId) || !triangleById.has(ev.triangleId)) throw Error('Invalid complete triangle ID.');
         result.triangleId=ev.triangleId;
@@ -4786,7 +4805,7 @@ def build_interactive_lattice_html(lattice) -> str:
       if(rec.order!=='expression') {
         // Older JSON files store the first-acting gate first. Do not reverse
         // expression tokens or reinterpret old noncommuting products.
-        if(operators.some(ev=>!['X','Y','Z','R','Rdag','CZ','P','A','B'].includes(ev.type)))
+        if(operators.some(ev=>!['X','Y','Z','R','Rdag','CZ','P','SP','A','B'].includes(ev.type)))
           throw Error('Algebraic tokens require order="expression".');
         operators.reverse();
       }
@@ -4844,6 +4863,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const punctuation={PLUS:'+',MINUS:'−',LPAREN:'(',RPAREN:')'};
       if(punctuation[ev.type]) return punctuation[ev.type];
       if (ev.type==='P') return `P${ev.sign===1?'+':'−'}(A${ev.starId})`;
+      if (ev.type==='SP') return `s${ev.sign===1?'+':'−'}(${validateSemionTriangle(ev.spTriangleId,ev.starIds).orientation} △${ev.spTriangleId})`;
       if (ev.type==='A') return `Aₛ(${ev.starId})`;
       if (ev.type==='B') return `Bₜ(${ev.triangleId})`;
       return `${ev.type==='Rdag'?'R†':ev.type}(${ev.qubits.map(q=>'q'+q).join(', ')})`;
@@ -4860,6 +4880,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const punctuation={PLUS:'+',MINUS:'-',LPAREN:'(',RPAREN:')'};
       if(punctuation[ev.type]) return punctuation[ev.type];
       if (ev.type==='P') return `P^{${ev.sign===1?'+':'-'}}_{s${ev.starId}}`;
+      if (ev.type==='SP') return `\\Pi^{${ev.sign===1?'+':'-'}}_{s,\\triangle ${ev.spTriangleId}}`;
       if (ev.type==='A') return `A_{s${ev.starId}}`;
       if (ev.type==='B') return `B_{t${ev.triangleId}}`;
       const symbol=ev.type==='CZ'?'\\mathrm{CZ}':ev.type==='Rdag'?'R^{\\dagger}':ev.type;
@@ -4924,7 +4945,7 @@ def build_interactive_lattice_html(lattice) -> str:
       return parts.real==='0' && parts.imag==='0';
     }
     function operatorTokenIsFactor(type) {
-      return ['X','Y','Z','R','Rdag','CZ','P','A','B','I','REF','SCALAR','LPAREN'].includes(type);
+      return ['X','Y','Z','R','Rdag','CZ','P','SP','A','B','I','REF','SCALAR','LPAREN'].includes(type);
     }
     function inspectOperatorExpression(tokens) {
       if (!Array.isArray(tokens) || tokens.length>2000)
@@ -5089,7 +5110,9 @@ def build_interactive_lattice_html(lattice) -> str:
       else operatorScalarError.textContent=operatorDesignerStatus.textContent;
     }
     function renderDesignedOperatorEquation(tokens=operatorDraft, target=operatorProduct) {
-      const check=inspectOperatorExpression(tokens);
+      const check=target===playgroundOpEquation && tokens.length>2000
+        ? {valid:true,complete:true,ast:{kind:'product',factors:tokens.map(event=>({kind:'atom',event}))}}
+        : inspectOperatorExpression(tokens);
       const tex='O = '+(!tokens.length?'I':check.complete
         ?operatorExpressionTeX(check.ast):tokens.map(designedOperatorTeX).join(' '));
       if (target.dataset.tex===tex && target.firstElementChild) return;
@@ -5147,7 +5170,8 @@ def build_interactive_lattice_html(lattice) -> str:
         const punctuation={PLUS:'+',MINUS:'−',LPAREN:'(',RPAREN:')'};
         if(punctuation[ev.type]) return element('mo',punctuation[ev.type]);
         let sub;
-        if (ev.type==='P'||ev.type==='A') sub=index('s',ev.starId);
+        if (ev.type==='SP') sub=index('△',ev.spTriangleId);
+        else if (ev.type==='P'||ev.type==='A') sub=index('s',ev.starId);
         else if (ev.type==='B') sub=index('t',ev.triangleId);
         else {
           sub=element('mrow');
@@ -5156,10 +5180,10 @@ def build_interactive_lattice_html(lattice) -> str:
             sub.append(index('q',q));
           });
         }
-        const symbol=element('mi',ev.type==='Rdag'?'R':ev.type,ev.type==='CZ'?{mathvariant:'normal'}:{});
-        const result=element(ev.type==='P'||ev.type==='Rdag'?'msubsup':'msub');
+        const symbol=element('mi',ev.type==='SP'?'s':ev.type==='Rdag'?'R':ev.type,ev.type==='CZ'?{mathvariant:'normal'}:{});
+        const result=element(ev.type==='P'||ev.type==='SP'||ev.type==='Rdag'?'msubsup':'msub');
         result.append(symbol,sub);
-        if (ev.type==='P') result.append(element('mo',ev.sign===1?'+':'−'));
+        if (ev.type==='P'||ev.type==='SP') result.append(element('mo',ev.sign===1?'+':'−'));
         else if(ev.type==='Rdag') result.append(element('mo','†'));
         return result;
       }
@@ -5205,13 +5229,40 @@ def build_interactive_lattice_html(lattice) -> str:
       target.replaceChildren(math);
       target.dataset.tex=tex;
     }
+    function updatePlaygroundOperatorEquation() {
+      const showing=operatorVisibility.DISPLAY_OP;
+      playgroundOpPanel.hidden=!showing;
+      if(!showing)return;
+      // Use chronological state history, reversed ONCE to mathematical
+      // left-to-right notation. No commuting or simplification is allowed.
+      // Each projector keeps its factor (including the SP spectral operator).
+      const factors=operationLog.slice().reverse();
+      const hasProjector=operationLog.some(ev=>ev.type==='P'||ev.type==='SP');
+      const ns='http://www.w3.org/1998/Math/MathML';
+      const math=document.createElementNS(ns,'math');
+      math.setAttribute('display','inline');
+      const semantics=document.createElementNS(ns,'semantics'),row=document.createElementNS(ns,'mrow');
+      const tex=hasProjector?'|\\psi\\rangle \\propto O|\\Omega\\rangle':'|\\psi\\rangle = O|\\Omega\\rangle';
+      for(const [tag,value] of [['mo','|'],['mi','ψ'],['mo','⟩'],['mo',hasProjector?'∝':'='],['mi','O'],['mo','|'],['mi','Ω'],['mo','⟩']]){
+        const item=document.createElementNS(ns,tag);item.textContent=value;row.appendChild(item);
+      }
+      const annotation=document.createElementNS(ns,'annotation');
+      annotation.setAttribute('encoding','application/x-tex');annotation.textContent=tex;
+      semantics.append(row,annotation);math.appendChild(semantics);
+      playgroundOpEquivalence.replaceChildren(math);
+      playgroundOpEquivalence.dataset.tex=tex;
+      playgroundOpCount.textContent=operationLog.length+' applied operator'+(operationLog.length===1?'':'s');
+      // The same MathML and LaTeX annotation used for the Calculation draft.
+      renderDesignedOperatorEquation(factors,playgroundOpEquation);
+    }
+
     function updateOperatorDesignerUI() {
       const ready=savedStates.some(rec=>rec.id===selectedSavedId);
       for (const btn of designerModeButtons) {
         const on=btn.dataset.designerMode===operatorDesignMode;
         btn.classList.toggle('active',on);btn.setAttribute('aria-pressed',String(on));
         const mode=btn.dataset.designerMode;
-        btn.disabled=!ready || (['A','P_PLUS','P_MINUS'].includes(mode)&&!starData.length) || (mode==='B'&&!triangleData.length);
+        btn.disabled=!ready || (['A','P_PLUS','P_MINUS'].includes(mode)&&!starData.length) || (mode==='B'&&!triangleData.length) || (isDesignerSemionMode(mode)&&!semionBigTriangles.length);
       }
       const expressionCheck=inspectOperatorExpression(operatorDraft);
       for(const btn of designerExpressionButtons) btn.disabled=operatorPendingCZ!==null;
@@ -5288,6 +5339,11 @@ def build_interactive_lattice_html(lattice) -> str:
         return appendDesignedOperator({type:'P',qubits:[],starId:id,sign:operatorDesignMode==='P_PLUS'?1:-1});
       return false;
     }
+    function designOperatorOnSemionTriangle(id) {
+      if(!operatorCanvasReady()||!isDesignerSemionMode()||!semionTriangleById.has(id))return false;
+      const t=semionTriangleById.get(id);
+      return appendDesignedOperator(semionProjectorEvent(t,operatorDesignMode==='S_PLUS'?1:-1));
+    }
     function designOperatorOnTriangle(id) {
       return operatorDesignMode==='B' && triangleById.has(id)
         ? appendDesignedOperator({type:'B',qubits:[],triangleId:id}) : false;
@@ -5352,13 +5408,14 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function buildOperatorDesignerOverlay() {
       const traces=[],shapes=[],ink='#0f766e';
-      const sites=new Map(),stars=new Map(),triangles=new Map();
+      const sites=new Map(),stars=new Map(),triangles=new Map(),semionTriangles=new Map();
       function add(map,id,text) {if(!map.has(id))map.set(id,[]);map.get(id).push(text);}
-      operatorDraft.filter(ev=>['X','Y','Z','R','Rdag','CZ','P','A','B'].includes(ev.type)).forEach((ev,i)=>{
-        const label=`#${i+1} ${ev.type==='P'?(ev.sign===1?'P+':'P−'):ev.type==='A'?'Aₛ':ev.type==='B'?'Bₜ':ev.type==='Rdag'?'R†':ev.type}`;
+      operatorDraft.filter(ev=>['X','Y','Z','R','Rdag','CZ','P','SP','A','B'].includes(ev.type)).forEach((ev,i)=>{
+        const label=`#${i+1} ${ev.type==='SP'?(ev.sign===1?'s+':'s−'):ev.type==='P'?(ev.sign===1?'P+':'P−'):ev.type==='A'?'Aₛ':ev.type==='B'?'Bₜ':ev.type==='Rdag'?'R†':ev.type}`;
         if (['X','Y','Z','R','Rdag'].includes(ev.type)) add(sites,ev.qubits[0],label);
         else if (ev.type==='A'||ev.type==='P') add(stars,ev.starId,label);
         else if (ev.type==='B') add(triangles,ev.triangleId,label);
+        else if (ev.type==='SP')add(semionTriangles,ev.spTriangleId,label);
         else if (ev.type==='CZ') {
           const a=siteById.get(ev.qubits[0]),b=siteById.get(ev.qubits[1]);
           const cx=(a.x+b.x)/2,cy=(a.y+b.y)/2-Math.max(.5,.15*Math.hypot(a.x-b.x,a.y-b.y))-.10*(i%3);
@@ -5383,12 +5440,27 @@ def build_interactive_lattice_html(lattice) -> str:
           x:objects.map(v=>point(v)[0]),y:objects.map(v=>point(v)[1]),customdata:objects.map(v=>v.obj.id),
           text:objects.map(v=>v.labels),textfont:{color:ink,size:13},hovertemplate:'%{text}<extra></extra>',showlegend:false});
       }
+      for(const [id,text] of semionTriangles) {
+        const t=semionTriangleById.get(id);if(!t)continue;
+        shapes.push({type:'path',path:semionTrianglePath(t),xref:'x',yref:'y',layer:'above',
+          fillcolor:'rgba(13,148,136,.055)',line:{color:ink,width:2.5,dash:'dash'}});
+        traces.push({name:'operator-design-semion-labels',type:'scatter',mode:'text',
+          x:[t.center[0]],y:[t.center[1]],customdata:[id],text:[text.join(' · ')],
+          textfont:{size:14,color:ink},showlegend:false,hoverinfo:'skip'});
+      }
       if (operatorPendingCZ!==null) {
         const q=siteById.get(operatorPendingCZ);
         traces.push({name:'operator-design-pending-cz',type:'scatter',mode:'markers',x:[q.x],y:[q.y],customdata:[q.id],
           marker:{size:29,symbol:'circle-open',color:ink,line:{width:3}},hovertemplate:'Pending CZ: q%{customdata}<extra></extra>',showlegend:false});
       }
       const isStar=['A','P_PLUS','P_MINUS'].includes(operatorDesignMode),isTriangle=operatorDesignMode==='B';
+      if (isDesignerSemionMode()) {
+        for(const t of semionBigTriangles)shapes.push({type:'path',path:semionTrianglePath(t),xref:'x',yref:'y',layer:'below',fillcolor:'rgba(0,0,0,0)',line:{color:'rgba(13,148,136,.35)',width:1,dash:'dot'}});
+        traces.push({name:'operator-semion-targets',type:'scatter',mode:'markers',
+          x:semionBigTriangles.map(t=>t.center[0]),y:semionBigTriangles.map(t=>t.center[1]),
+          customdata:semionBigTriangles.map(t=>t.id),marker:{size:14,symbol:'triangle-up',color:'rgba(13,148,136,.55)'},
+          hovertemplate:'Three-star △%{customdata}: click to add s±<extra></extra>',showlegend:false});
+      }
       if (isStar||isTriangle) {
         const all=isStar?starData:triangleData;
         const point=obj=>isStar?obj.center:operatorTriangleTarget(obj);
@@ -5410,6 +5482,7 @@ def build_interactive_lattice_html(lattice) -> str:
         handled=designOperatorOnQubit(id);
       else if (['operator-star-targets','operator-design-star-labels'].includes(name)) handled=designOperatorOnStar(id);
       else if (['operator-triangle-targets','operator-design-triangle-labels'].includes(name)) handled=designOperatorOnTriangle(id);
+      else if(['operator-semion-targets','operator-design-semion-labels'].includes(name))handled=designOperatorOnSemionTriangle(id);
       if (handled) calculationConsumedPointer=calculationPointerSerial;
     }
     // Polygon-interior clicks also work. Defer the geometric fallback until
@@ -5449,7 +5522,13 @@ def build_interactive_lattice_html(lattice) -> str:
           }
           return;
         }
-        const isTriangle=mode==='B';
+        const isSemion=isDesignerSemionMode(mode),isTriangle=mode==='B';
+        if(isSemion){
+          const hits=semionBigTriangles.filter(t=>inSemionTriangle(x,y,t));
+          if(hits.length===1){calculationConsumedPointer=token;designOperatorOnSemionTriangle(hits[0].id);}
+          else if(hits.length>1)showOperatorDesignerMessage('Overlapping three-star triangles: click the center marker.');
+          return;
+        }
         const hits=(isTriangle?triangleData:starData).filter(obj=>polygonContains(x,y,isTriangle?obj.qubits:obj.inner_qubits));
         if(hits.length===1) {
           calculationConsumedPointer=token;
@@ -5488,7 +5567,7 @@ def build_interactive_lattice_html(lattice) -> str:
       calculationStateInfo.textContent='';
       const lines=[`Name: ${saved.name}`,`Saved: ${saved.savedAt}`,`Qubits: ${siteData.length}`,
         `X: ${events.filter(e=>e.type==='X').length} · Z: ${events.filter(e=>e.type==='Z').length} · R: ${events.filter(e=>e.type==='R').length} · R†: ${events.filter(e=>e.type==='Rdag').length}`,
-        `CZ: ${events.filter(e=>e.type==='CZ').length} · P+: ${events.filter(e=>e.type==='P'&&e.sign===1).length} · P−: ${events.filter(e=>e.type==='P'&&e.sign===-1).length}`];
+        `CZ: ${events.filter(e=>e.type==='CZ').length} · Aₛ: ${events.filter(e=>e.type==='A').length} · Bₜ: ${events.filter(e=>e.type==='B').length} · P+: ${events.filter(e=>e.type==='P'&&e.sign===1).length} · P−: ${events.filter(e=>e.type==='P'&&e.sign===-1).length} · s+: ${events.filter(e=>e.type==='SP'&&e.sign===1).length} · s−: ${events.filter(e=>e.type==='SP'&&e.sign===-1).length}`];
       for(const line of lines){const p=document.createElement('p');p.textContent=line;calculationStateInfo.appendChild(p);}
       calculationOperationList.textContent='';
       if(!events.length)calculationOperationList.textContent='The saved circuit is empty (reference state).';
@@ -5511,6 +5590,7 @@ def build_interactive_lattice_html(lattice) -> str:
         text:gates.slice().reverse().join('')})).filter(x=>x.site);
       const latestP=new Map();for(const ev of events)if(ev.type==='P')latestP.set(ev.starId,ev.sign);
       const labelsP=[...latestP].map(([id,sign])=>({star:starById.get(id),sign})).filter(x=>x.star);
+      const labelsSP=events.filter(e=>e.type==='SP').map(e=>({tri:semionTriangleById.get(e.spTriangleId),sign:e.sign})).filter(x=>x.tri);
       const xs=siteData.map(s=>s.x),ys=siteData.map(s=>s.y);
       const traces=[
         {type:'scatter',mode:'lines',x:baseEdgeX,y:baseEdgeY,line:{color:'rgba(100,116,139,.65)',width:1.6},showlegend:false,hoverinfo:'skip'},
@@ -5518,8 +5598,24 @@ def build_interactive_lattice_html(lattice) -> str:
         {type:'scatter',mode:'text',x:cz.labelX,y:cz.labelY,text:cz.labelText,textfont:{size:13,color:'#6d28d9'},showlegend:false,hoverinfo:'skip'},
         {name:'calculation-qubit-nodes',type:'scatter',mode:'markers',x:xs,y:ys,customdata:siteData.map(s=>s.id),marker:{size:14,color:siteData.map(s=>s.color),line:{width:1,color:'#111827'}},hovertemplate:'Qubit %{customdata}<extra></extra>',showlegend:false},
         {name:'calculation-state-labels',customdata:visibleGates.map(x=>x.site.id),type:'scatter',mode:'text',x:visibleGates.map(x=>x.site.x+.18),y:visibleGates.map(x=>x.site.y+.25),text:visibleGates.map(x=>x.text),textfont:{size:16,color:'#111827'},hoverinfo:'skip',showlegend:false},
-        {type:'scatter',mode:'text',x:labelsP.map(x=>x.star.center[0]),y:labelsP.map(x=>x.star.center[1]),text:labelsP.map(x=>x.sign===1?'P+':'P−'),textfont:{size:14,color:'#0f172a'},hoverinfo:'skip',showlegend:false}
+        {type:'scatter',mode:'text',x:labelsP.map(x=>x.star.center[0]),y:labelsP.map(x=>x.star.center[1]),text:labelsP.map(x=>x.sign===1?'P+':'P−'),textfont:{size:14,color:'#0f172a'},hoverinfo:'skip',showlegend:false},
+        {type:'scatter',mode:'text',x:labelsSP.map(x=>x.tri.center[0]),y:labelsSP.map(x=>x.tri.center[1]),text:labelsSP.map(x=>'s'+(x.sign===1?'+':'−')),textfont:{size:16,color:'#0f766e'},hoverinfo:'skip',showlegend:false}
       ];
+      // Saved Playground Aₛ/Bₜ gates remain visible in Calculation as
+      // read-only preparation marks (distinct from the teal operator draft).
+      for(const type of ['A','B']) {
+        const counts=new Map();
+        for(const ev of events)if(ev.type===type){
+          const id=type==='A'?ev.starId:ev.triangleId;
+          counts.set(id,(counts.get(id)||0)+1);
+        }
+        const items=[...counts].map(([id,count])=>({obj:(type==='A'?starById:triangleById).get(id),count})).filter(x=>x.obj);
+        const coords=items.map(x=>type==='A'?x.obj.center:operatorTriangleTarget(x.obj));
+        if(items.length)traces.push({name:'calculation-state-'+(type==='A'?'stars':'triangles'),type:'scatter',mode:'text',
+          x:coords.map(q=>q[0]),y:coords.map(q=>q[1]),
+          text:items.map(x=>(type==='A'?'Aₛ':'Bₜ')+(x.count>1?'×'+x.count:'')),
+          textfont:{size:14,color:'#475569'},hoverinfo:'skip',showlegend:false});
+      }
       const design = buildOperatorDesignerOverlay();
       traces.push(...design.traces);
       const layout={shapes:design.shapes,uirevision:'kagome-calculation-'+saved.id,dragmode:'pan',paper_bgcolor:'white',plot_bgcolor:'white',margin:{l:10,r:10,t:10,b:10},
@@ -5725,9 +5821,9 @@ def build_interactive_lattice_html(lattice) -> str:
     function ipCircuitEvents(engine, events) {
       if (!Array.isArray(events)) throw Error('The saved state has no chronological operation list.');
       return events.map((ev, i) => {
-        if (!ev || !['X','Z','R','Rdag','CZ','P'].includes(ev.type) || !Array.isArray(ev.qubits))
+        if (!ev || !['X','Z','R','Rdag','CZ','P','SP'].includes(ev.type) || !Array.isArray(ev.qubits))
           throw Error(`Unsupported or malformed operation at position ${i + 1}.`);
-        const arity = ev.type === 'CZ' ? 2 : ev.type === 'P' ? 0 : 1;
+        const arity = ev.type === 'CZ' ? 2 : (ev.type === 'P'||ev.type==='SP') ? 0 : 1;
         if (ev.qubits.length !== arity || ev.qubits.some(q => !Number.isInteger(q)))
           throw Error(`Invalid qubit list at operation ${i + 1}.`);
         ev.qubits.forEach(q => engine.index(q));
@@ -5736,10 +5832,12 @@ def build_interactive_lattice_html(lattice) -> str:
           engine.sid(ev.starId);
           if (ev.sign !== 1 && ev.sign !== -1) throw Error('P requires an explicit +1 or −1 outcome.');
         }
+        if(ev.type==='SP'){validateSemionTriangle(ev.spTriangleId,ev.starIds);if(![1,-1].includes(ev.sign))throw Error('Invalid s± projector.');}
         // Old JSON may flag a projector as autoTrivial. Re-evaluate it rather
         // than trusting historical display metadata as a physical identity.
         return {type:ev.type,qubits:ev.qubits.slice(),
-          ...(ev.type === 'P' ? {starId:ev.starId,sign:ev.sign,autoTrivial:false} : {})};
+          ...(ev.type === 'P' ? {starId:ev.starId,sign:ev.sign,autoTrivial:false} : {}),
+          ...(ev.type === 'SP' ? {spTriangleId:ev.spTriangleId,starIds:[...ev.starIds],sign:ev.sign}: {})};
       });
     }
     function ipAdjointEvents(events) {
@@ -5751,7 +5849,7 @@ def build_interactive_lattice_html(lattice) -> str:
       // For the unitary gate set commute X through diagonal phases exactly:
       // O2† O1 = exp(iπ phase8/4) X(offset) i^{q(z)}, q quadratic mod 4.
       const word = [...ketEvents, ...ipAdjointEvents(braEvents)];
-      if (word.some(ev => ev.type === 'P')) return {kind:'projected',
+      if (word.some(ev => ev.type === 'P'||ev.type==='SP')) return {kind:'projected',
         message:'Projectors are sums, not invertible gates. Their coherent branches and 1/2 factors are contracted symbolically; P†P = P, not I.'};
       const q = new RPhasePolynomial(engine.sites.length);
       let offset = 0n, phase8 = 0;
@@ -5799,8 +5897,8 @@ def build_interactive_lattice_html(lattice) -> str:
       // |j> = O_j |Omega> by multiplying by sqrt(total success probability).
       // Work in log2 scale to avoid underflow. The P=(I±A)/2 itself is unchanged.
       const rawFirst = engine.copy(first), rawSecond = engine.copy(second);
-      if (!rawFirst.dead) rawFirst.logScale += first.logSuccess / 2;
-      if (!rawSecond.dead) rawSecond.logScale += second.logSuccess / 2;
+      if (!rawFirst.dead) engine.scale(rawFirst,first.logSuccess / 2);
+      if (!rawSecond.dead) engine.scale(rawSecond,second.logSuccess / 2);
       const exact = engine.innerExact(rawFirst, rawSecond, true); // <second|first>
       if (first.dead || second.dead) exact.reason = 'At least one input is the zero vector (zero-probability projector branch).';
       const normSquared = state => state.dead
@@ -5808,7 +5906,7 @@ def build_interactive_lattice_html(lattice) -> str:
         : {zero:false,power:state.logSuccess,phase8:0};
       const norm1 = normSquared(first), norm2 = normSquared(second);
       // Exact Cauchy-Schwarz bound in log-space; no numerical underflow here.
-      if (!exact.zero && exact.power > (norm1.power + norm2.power)/2 + 1e-9)
+      if (!exact.zero && !exact.aggregate && exact.power > (norm1.power + norm2.power)/2 + 1e-9)
         throw Error('Internal consistency check failed: overlap exceeds the product of input norms.');
       const residual = ipUnitaryResidual(engine, ketEvents, braEvents);
       if (residual.kind === 'z-string') {
@@ -5825,6 +5923,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function ipExactHTML(result) {
       if (result.zero) return '0';
+      if(result.aggregate)return result.text||ipComplexText(result.value)+' (numeric sum)';
       const p = result.power, k = rSymMod8(result.phase8);
       if (p === 0) return ['1','exp(iπ/4)','i','exp(3iπ/4)','−1','exp(5iπ/4)','−i','exp(7iπ/4)'][k];
       const magnitude = `2<sup>${p}</sup>`;
@@ -5841,6 +5940,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function ipEventText(ev) {
       if (ev.type === 'P') return `P${ev.sign===1?'+':'−'}(A${ev.starId})`;
+      if (ev.type === 'SP') return `s${ev.sign===1?'+':'−'}(△${ev.spTriangleId})`;
       return `${ev.type==='Rdag'?'R†':ev.type}(${ev.qubits.map(q=>'q'+q).join(',')})`;
     }
     function ipCircuitText(events) {
@@ -5871,7 +5971,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function ipProjectorDetails(log, label) {
       if (!log.length) return `<p>${label}: no projectors; norm squared = 1.</p>`;
-      const rows = log.slice(0,200).map((p,i) => `${i+1}. A${p.starId}: conditional p = ${ipNumber(p.p)}${p.unreachable?' (unreachable after an earlier zero branch)':''}`);
+      const rows = log.slice(0,200).map((p,i) => `${i+1}. ${p.type==='SP'?'s'+(p.sign===1?'+':'−')+' (△'+p.spTriangleId+')':'A'+p.starId}: conditional p = ${ipNumber(p.p)}${p.unreachable?' (unreachable after an earlier zero branch)':''}`);
       if (log.length>200) rows.push(`… ${log.length} projectors total`);
       return `<p>${label}: success probabilities (their product is the unnormalized norm squared).</p><pre>${rows.join('\n')}</pre>`;
     }
@@ -6014,6 +6114,7 @@ def build_interactive_lattice_html(lattice) -> str:
     function ipExactSumZero() {return Array.from({length:4},()=>ipRational(0n));}
     function ipAddExactTerm(sum, coefficient, exact) {
       if (ipCRZero(coefficient) || exact.zero) return;
+      if(exact.aggregate){for(const part of exact.terms)ipAddExactTerm(sum,coefficient,part);return;}
       const h=Math.round(2*exact.power),phase=rSymMod8(exact.phase8);
       if (!Number.isSafeInteger(h) || Math.abs(h-2*exact.power)>1e-8 || Math.abs(h)>131000)
         throw Error('Unsupported exact power in the symbolic result.');
@@ -6068,6 +6169,16 @@ def build_interactive_lattice_html(lattice) -> str:
             if(!nested){nested=parseOperatorExpression(validateOperatorRecord(record).operators);parsed.set(id,nested);}
             return compile(nested,[...trail,id]);
           }
+          if(node.event.type==='SP') {
+            const loop=semionLoopAt(validateSemionTriangle(node.event.spTriangleId,node.event.starIds));
+            const out=new Map();
+            for(let power=0;power<4;power++) {
+              const coeff=ipCRational(ipRational(BigInt(node.event.sign===-1&&(power%2)?-1:1),4n));
+              const factors=Array.from({length:power},()=>loop.slice().reverse()).flat();
+              add(out,{coefficient:coeff,factors});
+            }
+            return out;
+          }
           return singleton(one(),node.event.type==='I'?[]:[node.event]);
         }
         if(node.kind==='scalar')return singleton(ipCRScalar(node.value));
@@ -6104,6 +6215,10 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function ipApplyRawOperator(engine,state,ev) {
       if(state.dead)return;
+      if(state.composite && (ev.type==='P'||ev.type==='Y')) {
+        for(const part of state.parts)ipApplyRawOperator(engine,part,ev);
+        return;
+      }
       // Only this temporary copy is modified. No normalize/project call is
       // made for O: P=(I +/- A)/2 must act linearly, including a zero branch.
       if(ev.type==='P') {
@@ -6138,8 +6253,8 @@ def build_interactive_lattice_html(lattice) -> str:
       const ketEvents=ipCircuitEvents(engine,events1),braEvents=ipCircuitEvents(engine,events2);
       const first=engine.run(ketEvents),second=engine.run(braEvents);
       const rawFirst=engine.copy(first),rawSecond=engine.copy(second);
-      if(!first.dead)rawFirst.logScale+=first.logSuccess/2;
-      if(!second.dead)rawSecond.logScale+=second.logSuccess/2;
+      if(!first.dead)engine.scale(rawFirst,first.logSuccess/2);
+      if(!second.dead)engine.scale(rawSecond,second.logSuccess/2);
       const norm=state=>state.dead?{zero:true,power:-Infinity,phase8:0}:{zero:false,power:state.logSuccess,phase8:0};
       const norm1=norm(first),norm2=norm(second),sum=ipExactSumZero(),termResults=[];
       yield {completed:0,total:terms.length};
@@ -6150,7 +6265,7 @@ def build_interactive_lattice_html(lattice) -> str:
         const exact=engine.innerExact(acted,rawSecond,true); // retain working for every <2|word|1>
         // Every individual primitive is unitary or a norm <= 1 projector.
         // The SUM can exceed this bound (e.g. O=3I), and is not constrained.
-        if(!exact.zero && exact.power>(norm1.power+norm2.power)/2+1e-9)
+        if(!exact.zero && !exact.aggregate && exact.power>(norm1.power+norm2.power)/2+1e-9)
           throw Error('Internal consistency check failed for one operator word.');
         ipAddExactTerm(sum,term.coefficient,exact);
         const contribution=ipExactSumZero();
@@ -6369,7 +6484,7 @@ def build_interactive_lattice_html(lattice) -> str:
       }
       // P+ and P- act on complete star polygons, not individual qubits.
       // They are handled by the star-selection hit test below.
-      if (isProjectorMode()) return;
+      if (isPolygonSelectionMode()) return;
       if (currentMode === "R" || currentMode === "Rdag") {
         handleR(siteId,currentMode === "Rdag");
       } else if (currentMode === "Z") {
@@ -6408,7 +6523,7 @@ def build_interactive_lattice_html(lattice) -> str:
           clearAnyonGuidance();
         }
         currentMode = btn.dataset.mode;
-        if (expectationMode || isProjectorMode() || currentMode === "ERASE") {
+        if (expectationMode || isPolygonSelectionMode() || currentMode === "ERASE") {
           expectationMode = null;
           inspectedObject = null;
           updateExpectationButtons();
@@ -6417,17 +6532,21 @@ def build_interactive_lattice_html(lattice) -> str:
         updateActiveModeButtons();
         render();
 
-        if (isProjectorMode()) {
+        if (isStarProjectorMode()) {
           setStatus(currentMode === "P_PLUS"
             ? "Pₛ⁺=(I+Aₛ)/2: click inside a complete hexagonal star to postselect Aₛ=+1."
             : "Pₛ⁻=(I−Aₛ)/2: click inside a complete hexagonal star to postselect Aₛ=−1.");
+        } else if (isSemionProjectorMode()) {
+          setStatus(`Mode s${currentMode==='S_PLUS'?'+':'−'}: click inside a highlighted up/down three-star triangle to apply the C01 loop spectral projector.`);
+        } else if (isHamiltonianMode()) {
+          setStatus(`Mode: ${currentMode==='A'?'Aₛ':'Bₜ'}. Click inside a complete ${currentMode==='A'?'star hexagon':'Kagome small triangle'} to append the actual unitary operator.`);
         } else if (currentMode === "CZ") {
           setStatus(
             "Mode: CZ. Click two qubits to connect them."
           );
         } else if (currentMode === "ERASE") {
           setStatus(
-            "Mode: Erase. Click a qubit to remove its local operators and connected CZs, or click a visible P+/P- label to remove all projectors on that star."
+            "Mode: Erase. Click a qubit to remove local gates/CZs, or click an Aₛ, Bₜ, P± or s± label to erase that operator at its star/triangle."
           );
         } else {
           setStatus(`Mode: ${currentMode==="Rdag"?"R†":currentMode}`);
@@ -6436,7 +6555,7 @@ def build_interactive_lattice_html(lattice) -> str:
       });
     }
 
-    // Explicitly finish s1/s2 without selecting a different tool.
+    // Explicitly finish s/sbar without selecting a different tool.
     finishSBtn.addEventListener("click", () => {
       const finished=finishSString();
       if (!finished.ok) {setStatus(finished.message);return;}
@@ -6459,7 +6578,9 @@ def build_interactive_lattice_html(lattice) -> str:
 
         const stateText = operatorVisibility[key] ? "shown" : "hidden";
 
-        if (key === "CZ") {
+        if (key === 'DISPLAY_OP') {
+          setStatus(`State-preparation operator display ${operatorVisibility.DISPLAY_OP?'on':'off'}. All preparation gates remain unchanged.`);
+        } else if (key === "CZ") {
           setStatus(`CZ connections and labels are now ${stateText}.`);
         } else if (key === "P") {
           setStatus(`Postselected star projector marks are now ${stateText}.`);
@@ -6527,7 +6648,7 @@ def build_interactive_lattice_html(lattice) -> str:
 
     // Unlike Plotly point-click, this also catches empty polygon interiors.
     plotDiv.addEventListener("click", (evt) => {
-      if ((!expectationMode && !isProjectorMode()) || zoomMode) return;
+      if ((!expectationMode && !isPolygonSelectionMode()) || zoomMode) return;
       const drag=plotDiv.querySelector(".nsewdrag");
       const fl=plotDiv._fullLayout;
       if (!drag || !fl || !fl.xaxis || !fl.yaxis) return;
@@ -6538,6 +6659,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const x=xr[0]+px/rect.width*(xr[1]-xr[0]);
       const y=yr[1]-py/rect.height*(yr[1]-yr[0]);
       if (isProjectorMode()) selectProjectorPoint(x,y);
+      else if(isHamiltonianMode())selectHamiltonianPoint(x,y);
       else selectExpectationPoint(x,y);
     });
 
@@ -6572,6 +6694,8 @@ def build_interactive_lattice_html(lattice) -> str:
     // This is a diagnostic protocol, NOT an assumed semion phase.
     // ====================================================================
     const rSelect=document.getElementById('r-select');
+    const rArmStepsSelect=document.getElementById('r-arm-steps');
+    const rSourceProjectionsSelect=document.getElementById('r-source-projections');
     const rStudio=document.getElementById('r-studio');
     const rPlot=document.getElementById('r-plot');
     const rCalc=document.getElementById('r-calc');
@@ -6593,6 +6717,9 @@ def build_interactive_lattice_html(lattice) -> str:
     let rCheckpoint='projected';
     let rCompiling=false;
     let rM21SyndromeSuggestion=null;
+    // Charge-aware microscope transport: compiled independently for both
+    // orders, using the same local endpoint, star, and shortest-Z-path rules.
+    let rChargeEvents=null, rChargePlan=null;
     // Fixed DESTINATION-local projectors are separate from the four editable
     // SOURCE-interface projectors.  Both process orders use the same mapping.
     let rEndpointFix={Y:null,M0:null};
@@ -6629,10 +6756,11 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function rMakeRibbon(path,kind) {
       const was=anyonKind; const saved= rCompiling;
-      // This workbench uses its established legacy straight-string
-      // calibration. The new main s1/s2 cyclic-bend tools do not silently
-      // change the historical exchange protocol or its endpoint checks.
-      anyonKind=kind==='s1'?'s1-legacy':kind==='s2'?'s2-legacy':kind;rCompiling=true;
+      // Construct T-junction ribbons using the SAME s/sbar C01 prescription
+      // as the Playground. This is a candidate exchange protocol, not a
+      // separately validated topological R-symbol measurement.
+      if(kind!=='s'&&kind!=='sbar') return null;
+      anyonKind=kind;rCompiling=true;
       try {
         const built=buildSSpine(path);
         if(!built||!built.xIds.length)return null;
@@ -6642,12 +6770,19 @@ def build_interactive_lattice_html(lattice) -> str:
         return {base:path,events,cz,ordered:[...built.gateOrder.entries()],xSites:built.xIds};
       } finally {anyonKind=was;rCompiling=saved;}
     }
-    // Exactly six nearest-neighbor steps per arm.  For these shorter arms,
-    // the closest diagonal endpoint pair can contain only ONE complete
-    // corridor star with the original stringent 2.5-unit endpoint exclusion.
-    // Never silently claim the old two-star criterion still holds.
-    const rMinBufferStars=1;
-    const rPreferredArmSteps=[6];
+    // Complete stars must separate every pair of possible endpoints.
+    // The inward acute bend requires two extra edges beyond the straight run.
+    const rMinBufferStars=2;
+    // User-selectable test lengths; never shorten silently when no junction fits.
+    function rPreferredArmSteps(){return [Number(rArmStepsSelect.value)];}
+    function rSourceProjectorCount(){return rSourceProjectionsSelect.value==='charge'?4:Number(rSourceProjectionsSelect.value);}
+    function rInitialFourSourceStars(move,geom){
+      const source=rPoint(move==='M21'?geom.q2:geom.q1);
+      return starData.slice().sort((a,b)=>
+        Math.hypot(a.center[0]-source.x,a.center[1]-source.y)-
+        Math.hypot(b.center[0]-source.x,b.center[1]-source.y)||a.id-b.id)
+        .slice(0,4).map(s=>s.id);
+    }
     const rRequiredBoundaryStars=1;
     // Geometric boundary of the physical OPEN Kagome patch, not an axis-
     // aligned bounding box (the latter badly misidentifies slanted edges).
@@ -6723,13 +6858,42 @@ def build_interactive_lattice_html(lattice) -> str:
       // All pairs that occur after splitting or after any intermediate move.
       return [[q1,q2],[qY,q2],[qY,q1],[q0,q2],[q0,q1],[q0,qY]];
     }
+    // Build the inward 120-degree net ACUTE bend at the end of the Y arm.
+    // Two consecutive 60-degree turns of the SAME handedness are required:
+    // (southeast -> southwest -> west), or its left/right mirror.
+    // These are exactly the paired acute turns accepted by the Playground's
+    // sAcuteBendGeometry; a single 120-degree turn is NOT valid.
+    function rBentYPaths(q1,armSteps){
+      const rt=Math.sqrt(3)/2,results=[];
+      // A terminal acute bend consumes two additional spine edges. When eight
+      // straight steps do not maintain the full two-star gap, allow one extra
+      // straight edge BEFORE the bend; never shorten the other three arms.
+      for(const straightSteps of [armSteps,armSteps+1,armSteps+2,armSteps+3,armSteps+4]){
+        for(const dx of [.5,-.5]){
+          const diag=rWalk(q1,dx,-rt,straightSteps+1);
+          if(!diag)continue;
+          const last=rPoint(diag.at(-1));
+          const a=rNearSite(last.x-dx,last.y-rt);
+          if(a===undefined||!sStraightNeighbors.has(pairKey(diag.at(-1),a)))continue;
+          const pt=rPoint(a),b=rNearSite(pt.x-(dx>0?1:-1),pt.y);
+          if(b===undefined||!sStraightNeighbors.has(pairKey(a,b)))continue;
+          const path=[...diag,a,b];
+          const first=sTurnSign(diag.at(-2),diag.at(-1),a),
+                second=sTurnSign(diag.at(-1),a,b);
+          if(first===null||first===0||second!==first||
+             new Set(path).size!==path.length||!sAcuteBendGeometry(path))continue;
+          results.push({path,straightSteps,totalSteps:path.length-1,
+            bendQubits:[a,b],direction:[dx,-rt]});
+        }
+      }
+      return results;
+    }
     function rFindGeometry(kind) {
       const xs=siteData.map(s=>s.x),ys=siteData.map(s=>s.y);
-      const xmid=(Math.min(...xs)+Math.max(...xs))/2,ymid=(Math.min(...ys)+Math.max(...ys))/2;
-      const rt=Math.sqrt(3)/2;
-      // Y should lie BELOW the horizontal 0--1--2 axis as in the diagram.
-      const dirs=[[.5,-rt],[-.5,-rt]];
-      for(const armSteps of rPreferredArmSteps){
+      const xmin=Math.min(...xs),xmax=Math.max(...xs),
+            ymin=Math.min(...ys),ymax=Math.max(...ys);
+      const xmid=(xmin+xmax)/2,ymid=(ymin+ymax)/2;
+      for(const armSteps of rPreferredArmSteps()){
         const candidates=[];
         for(const site of siteData){
           const q1=site.id;
@@ -6739,36 +6903,37 @@ def build_interactive_lattice_html(lattice) -> str:
           const q0=left.at(-1),q2=initial.at(-1);
           const move21=rWalk(q2,-1,0,armSteps+1);
           if(!move21)continue;
-          for(const diag of dirs){
-            const diagPath=rWalk(q1,diag[0],diag[1],armSteps+1);
-            if(!diagPath)continue;
-            const qY=diagPath.at(-1);
-            const gapPairs=rGapPairs(q0,q1,q2,qY);
-            const gapCounts=gapPairs.map(([a,b])=>rBufferStarsBetween(a,b).length);
-            if(gapCounts.some(n=>n<rMinBufferStars))continue;
-            const boundaryStars=[q0,q1,q2,qY].map(q=>rBoundaryStarsForEndpoint(q));
+          for(const yPlan of rBentYPaths(q1,armSteps)){
+            const qY=yPlan.path.at(-1);
+            const gapCounts=rGapPairs(q0,q1,q2,qY)
+              .map(([a,b])=>rBufferStarsBetween(a,b).length);
+            if(gapCounts.some(n=>n<rMinBufferStars)||
+              (armSteps===8 && rSourceProjectionsSelect.value==='charge' && gapCounts[2]<4))continue;
+            const boundaryStars=[q0,q1,q2,qY]
+              .map(q=>rBoundaryStarsForEndpoint(q));
             if(boundaryStars.some(stars=>stars.length<rRequiredBoundaryStars))continue;
-            // REQUIRE at least one whole complete star between EACH of the
-            // four possible endpoints and its nearest open boundary edge.
-            // Prefer maximal clearance, then place near the center.
-            // stars, breaking ties by position near the center of the patch.
             const pids=[q0,q1,q2,qY];
             const boundaryPenalty=pids.reduce((sum,id)=>{
-              const p=rPoint(id),d=Math.min(p.x-Math.min(...xs),Math.max(...xs)-p.x,
-                p.y-Math.min(...ys),Math.max(...ys)-p.y);
+              const p=rPoint(id),d=Math.min(p.x-xmin,xmax-p.x,p.y-ymin,ymax-p.y);
               return sum+Math.max(0,3-d)**2;
             },0);
             const centerCost=Math.hypot(site.x-xmid,site.y-ymid);
-            const arr={S:initial,Y:diagPath.slice(1),M21:move21.slice(1),M0:left.slice(1)};
-            candidates.push({cost:centerCost+2*boundaryPenalty,geom:{q0,q1,q2,qY,
-              paths:arr,diagnosticDirection:diag,armSteps,gapCounts,
-              minGeometricBuffer:Math.min(...gapCounts),
+            // Prefer the shortest compatible Y arm (one extra straight step
+            // is used only if the geometrical buffer forces it).
+            const cost=centerCost+2*boundaryPenalty+
+              (yPlan.straightSteps-armSteps)*0.01;
+            const arr={S:initial,Y:yPlan.path.slice(1),
+              M21:move21.slice(1),M0:left.slice(1)};
+            candidates.push({cost,geom:{q0,q1,q2,qY,paths:arr,
+              diagnosticDirection:yPlan.direction,
+              armSteps,yStraightSteps:yPlan.straightSteps,
+              yTotalSteps:yPlan.totalSteps,
+              yBendQubits:yPlan.bendQubits,
+              gapCounts,minGeometricBuffer:Math.min(...gapCounts),
               boundaryStarIds:boundaryStars.map(xs=>xs.map(st=>st.id))}});
           }
         }
         candidates.sort((a,b)=>a.cost-b.cost||a.geom.q1-b.geom.q1);
-        // Only compile physically admissible candidates, rather than
-        // running an expensive joint-CZ search at every lattice qubit.
         for(const cand of candidates.slice(0,30)){
           const built={};let valid=true;
           for(const [name,path] of Object.entries(cand.geom.paths)){
@@ -6780,7 +6945,7 @@ def build_interactive_lattice_html(lattice) -> str:
           return {geom:cand.geom,segments:built};
         }
       }
-      return null; // NEVER silently fall back to a too-short junction.
+      return null;
     }
     function rGapStarReport(events,a,b,engine=null,state=null){
       const stars=rBufferStarsBetween(a,b);
@@ -6824,8 +6989,11 @@ def build_interactive_lattice_html(lattice) -> str:
       return matching.length?[matching[0].q]:[];
     }
     function rStarsAuto(move,geom) {
-      const near=rPoint(move==='M21'?geom.q2:geom.q1),count=4; // Four local source-star projectors (parallel and slanted).
-      return starData.slice().sort((a,b)=>Math.hypot(a.center[0]-near.x,a.center[1]-near.y)-Math.hypot(b.center[0]-near.x,b.center[1]-near.y)).slice(0,count).map(s=>s.id);
+      // The four nearest source stars can have product eigenvalue -1 in the
+      // incoming state. Then four simultaneous P+ projectors annihilate it.
+      // The explicitly marked two-star protocol is an exploratory alternative
+      // that leaves the other two stars subject to the full local audit.
+      return rInitialFourSourceStars(move,geom).slice(0,rSourceProjectorCount());
     }
     // An outward destination-local star must have the new endpoint on its
     // X-support, and its center must lie beyond that endpoint in the directed
@@ -6886,8 +7054,150 @@ def build_interactive_lattice_html(lattice) -> str:
       if(matches.length!==1)return fail(`Found ${matches.length} local single-X solutions for the required syndrome; no automatic correction applied.`,{tests,candidates:matches});
       return {ok:true,qubits:matches,reason:`One local X(q${matches[0]}) flips precisely B${delta.join(' and B')} in both contexts.`,tests,candidates:matches};
     }
+    function rFourSourceParity(move,which){
+      // Exact algebraic obstruction to four simultaneous P+ source projections.
+      // Evaluate BEFORE the source projectors, using the present X corrections.
+      try{
+        const stars=rInitialFourSourceStars(move,rGeom);
+        const engine=new RSymbolicEngine(siteData,starData,triangleData);
+        const before=engine.run(rStageEvents(which,2,'x'));
+        if(before.dead)return {stars,value:null};
+        const acted=engine.copy(before);
+        for(const id of stars)engine.applyStar(acted,id);
+        const z=engine.overlap(acted,before);
+        return {stars,value:Math.abs(z.im)<1e-9?z.re:null};
+      }catch(e){return {stars:rInitialFourSourceStars(move,rGeom),value:null,error:e.message};}
+    }
+    // Jointly compatible clean-endpoint projections and electric-charge transport.
+    // A Z_q anticommutes with the two same-color A_s whose X-support contains q,
+    // and commutes with all B_t. A Z path therefore shifts an electric excitation
+    // from the old endpoint to the new endpoint without creating bulk charge.
+    // The two processes are compiled separately, but by the SAME local rule:
+    // no overlap/phase target is consulted during path selection.
+    function rBuildChargeTransportPlan(){
+      const fail=(reason,stages={},events={})=>({ok:false,reason,stages,events});
+      if(!rGeom||!rSegments)return fail('No T-junction geometry was found.');
+      const engine=new RSymbolicEngine(siteData,starData,triangleData);
+      const starsAtQ=new Map(),graph=new Map(starData.map(st=>[st.id,[]]));
+      for(const st of starData)for(const q of st.x_qubits){
+        if(!starsAtQ.has(q))starsAtQ.set(q,[]);
+        starsAtQ.get(q).push(st);
+      }
+      for(const [q,ls] of starsAtQ){
+        if(ls.length!==2||ls[0].color!==ls[1].color)continue;
+        graph.get(ls[0].id).push({to:ls[1].id,q});
+        graph.get(ls[1].id).push({to:ls[0].id,q});
+      }
+      for(const ls of graph.values())ls.sort((a,b)=>a.q-b.q||a.to-b.to);
+      const path=(start,end)=>{
+        const visited=new Set([start]),queue=[start],prev=new Map();let pos=0;
+        while(pos<queue.length){const curr=queue[pos++];
+          if(curr===end){const out=[];let v=end;
+            while(v!==start){const vprev=prev.get(v);out.push(vprev.q);v=vprev.from;}
+            return out.reverse();
+          }
+          for(const adj of graph.get(curr)||[])if(!visited.has(adj.to)){
+            visited.add(adj.to);prev.set(adj.to,{from:curr,q:adj.q});queue.push(adj.to);
+          }
+        }
+        return null;
+      };
+      const near=(qid)=>{
+        const pt=rPoint(qid);return starData.filter(st=>
+          Math.hypot(st.center[0]-pt.x,st.center[1]-pt.y)<1.8);
+      };
+      const atFlux=(st,flux)=>flux.some(t=>
+        Math.hypot(st.center[0]-t.center[0],st.center[1]-t.center[1])<1e-5);
+      const staged={A:{},B:{}},audit={A:[],B:[]};
+      const split=rSegments.S.events.map(ev=>({...ev,step:1,move:'S'}));
+      const splitState=engine.run(split),splitFlux=rFluxIds(rUnitaryOnly(split));
+      const initial=[];
+      for(const endpoint of [rGeom.q1,rGeom.q2]){
+        const candidates=near(endpoint).filter(st=>!atFlux(st,splitFlux)&&
+          Math.abs(engine.starExpectation(splitState,st.id))<1e-8);
+        if(candidates.length!==1)return fail(
+          `Splitting endpoint q${endpoint}: ${candidates.length} unique flux-free violated star candidates; expected one.`);
+        initial.push(candidates[0].id);
+      }
+      const splitP=initial.map(starId=>({type:'P',starId,source:'charge-clean-split',step:1,move:'S'}));
+      const afterSplit=engine.copy(splitState);
+      for(const ev of splitP)engine.gate(afterSplit,ev);
+      const splitRecords=afterSplit.projectionLog.map(p=>({star:p.starId,p:p.p}));
+      const first=[...split,...splitP];
+      staged.A[1]=first;staged.B[1]=first;
+      audit.A.push({stage:1,move:'S',cleanStars:initial,projectors:splitRecords});
+      audit.B.push({stage:1,move:'S',cleanStars:initial,projectors:splitRecords});
+      if(afterSplit.dead){
+        const reason=`Splitting P+ at A${initial.join(' then A')} has zero probability: the two clean endpoint stars are not jointly +1. A different splitting/fusion-sector preparation is required; no R value can be assigned.`;
+        return fail(reason,audit,staged);
+      }
+      for(const which of ['A','B']){
+        let current=engine.copy(afterSplit),log=first.slice();
+        for(let step=2;step<=4;step++){
+          const move=rSequences[which][step-1],source=move==='M21'?rGeom.q2:rGeom.q1,
+            target=move==='M21'?rGeom.q1:move==='Y'?rGeom.qY:rGeom.q0;
+          const newRibbon=rSegments[move].events.map(ev=>({...ev,step,move}));
+          const fixes=[];
+          if(move==='M21')fixes.push({type:'X',qubits:[rGeom.q2],source:'interface-fixed',step,move});
+          for(const q of rAdjust[move].x)fixes.push({type:'X',qubits:[q],source:'interface',step,move});
+          for(const ev of [...newRibbon,...fixes])engine.gate(current,ev);
+          log.push(...newRibbon,...fixes);
+          const flux=rFluxIds(rUnitaryOnly(log));
+          const sourceStars=near(source),targetStars=near(target),sourceFour=rInitialFourSourceStars(move,rGeom);
+          const candidates=[];
+          for(const a of sourceStars)for(const b of targetStars){
+            if(a.color!==b.color)continue;
+            const qs=path(a.id,b.id);if(!qs||!qs.length)continue;
+            const test=engine.copy(current);
+            const zEvents=qs.map(q=>({type:'Z',qubits:[q],source:'charge-transport',fromStar:a.id,toStar:b.id,step,move}));
+            for(const ev of zEvents)engine.gate(test,ev);
+            const pEvents=sourceFour.map(starId=>({type:'P',starId,source:'charge-source',step,move}));
+            const probs=[];
+            for(const ev of pEvents){engine.gate(test,ev);probs.push(test.projectionLog.at(-1).p);if(test.dead)break;}
+            if(test.dead)continue;
+            const clean=targetStars.filter(st=>!atFlux(st,flux));
+            if(clean.some(st=>engine.starExpectation(test,st.id)<-1+1e-7))continue;
+            const unresolved=clean.filter(st=>Math.abs(engine.starExpectation(test,st.id))<1e-7);
+            if(unresolved.length>1)continue;
+            let endP=null;
+            if(unresolved.length===1){
+              endP={type:'P',starId:unresolved[0].id,source:'charge-clean-destination',step,move};
+              engine.gate(test,endP);
+              probs.push(test.projectionLog.at(-1).p);
+              if(test.dead)continue;
+            }
+            if(sourceFour.some(id=>Math.abs(engine.starExpectation(test,id)-1)>1e-7))continue;
+            candidates.push({path:qs,from:a.id,to:b.id,color:a.color,
+              targetExcited:atFlux(b,flux),events:[...zEvents,...pEvents,...(endP?[endP]:[])],
+              state:test,probs,endpointCleanProjector:endP?.starId??null});
+          }
+          candidates.sort((a,b)=>a.path.length-b.path.length||
+            Number(b.targetExcited)-Number(a.targetExcited)||a.from-b.from||a.to-b.to);
+          if(!candidates.length){
+            audit[which].push({stage:step,move,source,target,failure:'No local-charge Z transport path gives a nonzero, fully restored source and a compatible clean destination projector.'});
+            return fail(`Process ${which}, move ${move}: cannot restore all source stars by a single connected colour-preserving Z string.`,audit,staged);
+          }
+          const chosen=candidates[0];current=engine.copy(chosen.state);
+          log.push(...chosen.events);staged[which][step]=log.slice();
+          audit[which].push({stage:step,move,source,target,fromStar:chosen.from,toStar:chosen.to,
+            colour:chosen.color,zQubits:chosen.path,cleanDestinationProjector:chosen.endpointCleanProjector,
+            projectedSourceStars:sourceFour,probabilities:chosen.probs,viableAlternatives:candidates.length});
+        }
+      }
+      const flat=audit.A.concat(audit.B).filter(x=>x.zQubits);
+      const perMove={};const disagreement=[];
+      for(const x of flat){
+        if(!perMove[x.move])perMove[x.move]=x.zQubits;
+        else if(JSON.stringify(perMove[x.move])!==JSON.stringify(x.zQubits))disagreement.push(x.move);
+      }
+      return {ok:disagreement.length===0,
+        reason:disagreement.length?`The two spectator contexts require different Z repairs in ${disagreement.join(', ')}; this is not a consistent transport prescription.`:'Same Z repair for each movement in both process orders.',
+        initialProjectors:initial,stages:audit,events:staged,perMove};
+    }
     function rSetup(kind) {
-      rSelectedKind=kind;rExactCache=null;rLastSymbolicReport=null;rM21SyndromeSuggestion=null;rCalcToken++;rValidationToken++;rCheckpoint='projected';rCheckpointSelect.value=rCheckpoint;
+      rSelectedKind=kind;rExactCache=null;rLastSymbolicReport=null;rM21SyndromeSuggestion=null;
+      rChargeEvents=null;rChargePlan=null;
+      rCalcToken++;rValidationToken++;rCheckpoint='projected';rCheckpointSelect.value=rCheckpoint;
       rValidationContent.textContent='Choose one of the movement buttons to inspect its checkpoints.';
       const model=rFindGeometry(kind);
       rGeom=model?.geom||null;rSegments=model?.segments||null;
@@ -6899,7 +7209,7 @@ def build_interactive_lattice_html(lattice) -> str:
       rCompleted={A:0,B:0};rActiveProcess='A';rActiveStep=0;
       rStudio.hidden=!kind;setTimeout(rResize,120);
       if(!kind)return;
-      if(!model){rOverview.textContent='No six-step T-junction has one complete star in each endpoint-to-boundary strip and one between each endpoint pair. Increase the lattice size; the workbench will not silently shorten the arms or waive the clearance test.';rCalc.textContent='No R result: a complete junction could not be constructed.';rUpdateButtons();return;}
+      if(!model){rOverview.textContent=`No T-junction with ${rArmStepsSelect.value}-step horizontal arms and an inward paired-acute Y bend satisfies the required complete-star and boundary clearance on this lattice. Select 20 × 20 or larger in the Streamlit sidebar; arms will not be shortened automatically.`;rCalc.textContent='No R result: a complete junction could not be constructed.';rUpdateButtons();return;}
       const userX=rUserXForSixCellJunction(rGeom);
       // Initialize both possible first movements before checking M(2→1) in
       // its TWO spectator contexts. This ensures we don't fit only one order.
@@ -6918,21 +7228,48 @@ def build_interactive_lattice_html(lattice) -> str:
         if(rM21SyndromeSuggestion.ok)
           rAdjust.M21.x=[...new Set([...rAdjust.M21.x,...rM21SyndromeSuggestion.qubits])];
       }
+      if(rSourceProjectionsSelect.value==='charge'){
+        try{rChargePlan=rBuildChargeTransportPlan();rChargeEvents=rChargePlan.events||null;}
+        catch(err){rChargeEvents=null;rChargePlan={ok:false,reason:err.message};}
+      }
       const userInfo=userX
-        ? '<strong>6×6 corrections from user inspection:</strong> 1→Y also applies X(q61); 2→1 also applies X(q68), in addition to mandatory X(q67). These are applied in BOTH braiding processes for s1 and s2. '
+        ? '<strong>6×6 corrections from user inspection:</strong> 1→Y also applies X(q61); 2→1 also applies X(q68), in addition to mandatory X(q67). These are applied in BOTH braid-order comparisons for s and sbar. '
         : '6×6-specific extra X locations have not been established for this geometry; no q61/q68 overrides applied. ';
       const sourceNote=rM21SyndromeSuggestion?
         `<br><strong>2→1 triangle-only calibration:</strong> ${rEscape(rM21SyndromeSuggestion.reason)} ${rM21SyndromeSuggestion.ok?'Verified against both spectator contexts; this is not a fusion-state validation.':'No correction automatically inserted.'}`:'';
-      const splitProjInfo=rInitialSplittingStars.length
+      const splitProjInfo=rSourceProjectionsSelect.value==='charge'
+        ? `<strong>Charge-aware splitting:</strong> ${rChargePlan?.initialProjectors?.map(id=>'P+'+id).join(' then ')||rChargePlan?.stages?.A?.[0]?.cleanStars?.map(id=>'P+'+id).join(' then ')||'unresolved'} on uniquely flux-free violated endpoint stars (in that order). `
+        :rInitialSplittingStars.length
         ? `<strong>Splitting preparation:</strong> after the fresh S(1,2) ribbon, apply ${rInitialSplittingStars.map(id=>'P'+id).join(' then ')} (each successful branch normalized). `
         : '<strong>Splitting preparation:</strong> the P53/P48 star IDs are calibrated only for the matching default 12×12 T-junction; none are inserted for this geometry. ';
-      const extraMoveInfo=rExtraM21Star===null?'':`<strong>2→1 additional local projection:</strong> fixed P${rExtraM21Star} after its four source-interface projectors, in both processes. `;
-      const endProjInfo=`${splitProjInfo}${extraMoveInfo}<strong>Fixed destination-local +1 projections:</strong> M(1→0): ${rEndpointFix.M0===null?'unavailable':'P'+rEndpointFix.M0}; M(1→Y): ${rEndpointFix.Y===null?'unavailable':'P'+rEndpointFix.Y}. These occur AFTER the four source-interface stars and are identical in both process orders. They define chosen endpoint representatives, not a proven anyon transport isometry. `;
-      rOverview.innerHTML=`${endProjInfo}T-junction: exactly ${rGeom.armSteps} nearest-neighbor steps per arm; at least ${rGeom.minGeometricBuffer} complete stars between each possible pair of endpoints, plus at least one COMPLETE outward star between each endpoint and the physical open boundary (q0/q1/q2/qY: ${rGeom.boundaryStarIds.map(xs=>xs.map(id=>'A'+id).join(',')).join(' / ')}). Geometric clearance alone does not guarantee Bₜ=+1 or Aₛ=+1; all finished stages are audited below. Fixed junction: 0=q${rGeom.q0}, 1=q${rGeom.q1}, 2=q${rGeom.q2}, Y=q${rGeom.qY}. Each fresh segment begins at the next qubit. <strong>M(2→1) always applies exactly one X at position 2 (q${rGeom.q2}), after the fresh ribbon and before the projectors.</strong> ${userInfo}${sourceNote} Each parallel movement now projects four complete stars around its old endpoint. Other suggested X corrections and the selected star projectors remain editable hypotheses, not independently certified.`;
-      rCalc.innerHTML='<p>Complete both four-step processes to compare their final quantum states. The interface corrections must be validated first.</p>';
+      const extraMoveInfo=rExtraM21Star===null?'':`<strong>2→1 additional local projection:</strong> fixed P${rExtraM21Star} after its ${rSourceProjectorCount()} source-interface projectors, in both processes. `;
+      const endProjInfo=rSourceProjectionsSelect.value==='charge'
+        ? `${splitProjInfo}<strong>Moving charge:</strong> a shortest connected single-colour Z string carries the source electric excitation to the new endpoint, before projecting all four clean source stars. A unique violated destination star with local Bₜ=+1 is then projected if necessary. The previous fixed destination projectors are not used. `
+        :`${splitProjInfo}${extraMoveInfo}<strong>Fixed destination-local +1 projections:</strong> M(1→0): ${rEndpointFix.M0===null?'unavailable':'P'+rEndpointFix.M0}; M(1→Y): ${rEndpointFix.Y===null?'unavailable':'P'+rEndpointFix.Y}. These occur AFTER the selected source-interface stars and are identical in both process orders. They define chosen endpoint representatives, not a proven anyon transport isometry. `;
+      const sourceParity=[rFourSourceParity('Y','A'),rFourSourceParity('M0','B')];
+      const obstruction=sourceParity.map((item,j)=>item.value===-1?
+        `M(${j?'1→0':'1→Y'}): ${item.stars.map(id=>'A'+id).join('·')} = −1`:
+        `M(${j?'1→0':'1→Y'}): quartet product ${item.value===null?'unavailable':rNumber(item.value)}`);
+      const projectionCaveat=rSourceProjectionsSelect.value==='charge'
+        ? `<strong>Charge-aware R protocol:</strong> ${rChargePlan?.ok?'All prepared steps have nonzero projector probabilities and the same movement-specific Z correction in both spectator contexts.':`Transport plan blocked: ${rEscape(rChargePlan?.reason||'unknown reason')}`} This is still a finite-patch, postselected exchange overlap rather than a general proof of topological braiding. `
+        :rSourceProjectorCount()===2?
+        '<strong>Exploratory two-P+ protocol:</strong> the two remaining source stars are NOT assumed restored; an apparent ±i overlap is not a certified R symbol. The four-star obstruction and complete source-star audit are shown explicitly. ':
+        '<strong>Strict four-P+ diagnostic:</strong> a −1 eigenvalue of the four-star product makes the all-positive projector branch exactly zero, regardless of arm length. ';
+      rOverview.innerHTML=`${projectionCaveat}<strong>Source-star product checks (before step-2 projections):</strong> ${obstruction.map(rEscape).join(' ; ')}. ${endProjInfo}T-junction: ${rGeom.armSteps} straight steps on each horizontal arm, and an inward acute Y arm with ${rGeom.yStraightSteps} diagonal steps plus two 60° turns (${rGeom.yTotalSteps} total steps, turning through q${rGeom.yBendQubits.join(' and q')}); at least ${rGeom.minGeometricBuffer} complete stars between each possible pair of endpoints, plus at least one COMPLETE outward star between each endpoint and the physical open boundary (q0/q1/q2/qY: ${rGeom.boundaryStarIds.map(xs=>xs.map(id=>'A'+id).join(',')).join(' / ')}). Geometric clearance alone does not guarantee Bₜ=+1 or Aₛ=+1; all finished stages are audited below. Fixed junction: 0=q${rGeom.q0}, 1=q${rGeom.q1}, 2=q${rGeom.q2}, Y=q${rGeom.qY}. Each fresh segment begins at the next qubit. <strong>M(2→1) always applies exactly one X at position 2 (q${rGeom.q2}), after the fresh ribbon and before the projectors.</strong> ${userInfo}${sourceNote} Each movement projects ${rSourceProjectorCount()} selected source stars near its old endpoint. The complete four-star source neighborhood remains part of the diagnostic audit. Other suggested X corrections and the selected star projectors remain editable hypotheses, not independently certified.`;
+      const rSummary=rSourceProjectionsSelect.value==='charge' && rChargePlan?.ok
+        ? '<p><strong>Verified charge-transport paths:</strong> '+Object.entries(rChargePlan.perMove).map(([m,qs])=>`${rEscape(m)}: ${qs.map(q=>'Z'+q).join(' ')}`).join(' ; ')+'</p>'
+        : rSourceProjectionsSelect.value==='charge'?`<p class="r-error">${rEscape(rChargePlan?.reason||'Charge transport unavailable.')}</p>`:'';
+      rCalc.innerHTML=rSummary+'<p>Complete both four-step processes to compare their final quantum states. The interface corrections must be validated first.</p>';
       rUpdateButtons();rRenderStep();setTimeout(rResize,350);
     }
     function rStepEvents(which,step) {
+      if(rSourceProjectionsSelect.value==='charge'&&rChargeEvents){
+        const compiled=rChargeEvents[which];
+        if(compiled){
+          const available=compiled[step]||compiled[Math.max(...Object.keys(compiled).map(Number))];
+          if(available)return available.map(ev=>({...ev,qubits:ev.qubits?.slice()}));
+        }
+      }
       const events=[];
       for(let j=0;j<step;j++){
         const move=rSequences[which][j],seg=rSegments[move];
@@ -6950,7 +7287,7 @@ def build_interactive_lattice_html(lattice) -> str:
           if(move==='M21')events.push({type:'X',qubits:[rGeom.q2],source:'interface-fixed',step:j+1,move});
           for(const q of rAdjust[move].x)events.push({type:'X',qubits:[q],source:'interface',step:j+1,move});
           for(const starId of rAdjust[move].stars)events.push({type:'P',starId,source:'interface',step:j+1,move});
-          // The separately requested P53 at M(2→1) follows the four source
+          // The separately requested P53 at M(2→1) follows the selected source
           // projectors; it does not replace P48 and it must not be duplicated.
           if(move==='M21'&&rExtraM21Star!==null)
             events.push({type:'P',starId:rExtraM21Star,source:'m21-local',step:j+1,move});
@@ -7028,6 +7365,25 @@ def build_interactive_lattice_html(lattice) -> str:
       const pp=rGeom;
       const points=[['0',pp.q0],['1',pp.q1],['2',pp.q2],['Y',pp.qY]];
       const traceEdges={type:'scatter',mode:'lines',x:baseEdgeX,y:baseEdgeY,line:{width:1,color:'#94a3b8'},hoverinfo:'skip',name:'lattice',showlegend:false};
+      // Show the full, non-straight Y spine even before the first movement.
+      // The two orange corner markers make the paired 60° acute bend explicit.
+      const yPath=[pp.q1,...pp.paths.Y].map(id=>rPoint(id));
+      const ySpineTrace={type:'scatter',mode:'lines+markers',
+        x:yPath.map(p=>p.x),y:yPath.map(p=>p.y),
+        line:{width:3,color:'#0d9488',dash:'dash'},
+        marker:{size:6,color:'#0d9488'},
+        opacity:rActiveStep>1&&active==='Y'?0.92:0.48,
+        hovertext:[pp.q1,...pp.paths.Y].map(id=>'Y spine q'+id),
+        hoverinfo:'text',showlegend:false,name:'inward acute Y spine'};
+      const yBendTrace={type:'scatter',mode:'markers',
+        x:pp.yBendQubits.map(q=>rPoint(q).x),
+        y:pp.yBendQubits.map(q=>rPoint(q).y),
+        customdata:pp.yBendQubits,
+        marker:{size:15,symbol:'diamond-open',color:'#d97706',
+          line:{width:2,color:'#d97706'}},
+        hovertemplate:'Acute Y bend corner q%{customdata}<extra></extra>',
+        name:'two acute bend corners',showlegend:false};
+
       const traceSites={type:'scatter',mode:'markers',x:siteData.map(s=>s.x),y:siteData.map(s=>s.y),marker:{size:7,color:siteData.map(s=>s.color),line:{width:.5,color:'#334155'}},customdata:siteData.map(s=>s.id),text:siteData.map(s=>'Qubit '+s.id),hovertemplate:'%{text}<extra></extra>',name:'qubits',showlegend:false};
       const xTrace={type:'scatter',mode:'markers+text',x:[],y:[],text:[],marker:{size:12,symbol:'circle-open',line:{width:2,color:'#047857'}},textposition:'top center',textfont:{size:12,color:'#0f172a'},hovertext:[],hoverinfo:'text',name:'applied single-qubit gates',showlegend:false};
       const flags=new Map();
@@ -7045,7 +7401,7 @@ def build_interactive_lattice_html(lattice) -> str:
         const path=polygonPath(st.inner_qubits);if(path)projectorShapes.push({type:'path',path,fillcolor:'rgba(14,165,233,.10)',line:{width:1.5,color:'#0284c7',dash:'dot'},layer:'below'});
         projectorTrace.x.push(st.center[0]);projectorTrace.y.push(st.center[1]);
         projectorTrace.text.push('P'+st.id+(['endpoint-local','splitting-local','m21-local'].includes(ev.source)?'*':''));
-        const meaning=ev.source==='endpoint-local'?'Fixed destination-local ':ev.source==='splitting-local'?'Fixed splitting-state ':ev.source==='m21-local'?'Fixed added M(2→1) ': 'Source-interface ';
+        const meaning=ev.source==='charge-clean-split'?'Clean splitting endpoint ':ev.source==='charge-clean-destination'?'Clean destination ':ev.source==='charge-source'?'Restored source ':ev.source==='endpoint-local'?'Fixed destination-local ':ev.source==='splitting-local'?'Fixed splitting-state ':ev.source==='m21-local'?'Fixed added M(2→1) ': 'Source-interface ';
         projectorTrace.hovertext.push(meaning+'projector (I+A_'+st.id+')/2');
       }
       const allStarCenters={type:'scatter',mode:'markers',x:starData.map(s=>s.center[0]),y:starData.map(s=>s.center[1]),marker:{size:10,color:'#0284c7',opacity:.28,symbol:'diamond'},customdata:starData.map(s=>s.id),hovertemplate:'Star A%{customdata}<extra></extra>',name:'r-star-centers',showlegend:false};
@@ -7086,7 +7442,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const labels={type:'scatter',mode:'markers+text',x:points.map(p=>rPoint(p[1]).x),y:points.map(p=>rPoint(p[1]).y),text:points.map(p=>p[0]),textposition:'bottom center',textfont:{size:15,color:'#0f172a'},marker:{size:17,symbol:'circle-open',line:{width:2,color:'#0f172a'}},hoverinfo:'skip',showlegend:false};
       const xvals=siteData.map(s=>s.x),yvals=siteData.map(s=>s.y);
       const layout={margin:{l:26,r:18,t:26,b:24},height:530,showlegend:false,hovermode:'closest',uirevision:'r-study',paper_bgcolor:'#fff',plot_bgcolor:'#fff',xaxis:{visible:false,range:[Math.min(...xvals)-.8,Math.max(...xvals)+.8]},yaxis:{visible:false,scaleanchor:'x',scaleratio:1,range:[Math.min(...yvals)-.8,Math.max(...yvals)+.8]},shapes:[...outlines,...projectorShapes,...violatedStarShapes]};
-      Promise.resolve(Plotly.react(rPlot,[traceEdges,traceSites,...czTraces,xTrace,allStarCenters,gapTrace,boundaryTrace,projectorTrace,violatedStarTrace,labels],layout,{displaylogo:false,responsive:true,scrollZoom:true})).then(()=>{
+      Promise.resolve(Plotly.react(rPlot,[traceEdges,ySpineTrace,yBendTrace,traceSites,...czTraces,xTrace,allStarCenters,gapTrace,boundaryTrace,projectorTrace,violatedStarTrace,labels],layout,{displaylogo:false,responsive:true,scrollZoom:true})).then(()=>{
         if(!rPlot._rClickBound && typeof rPlot.on==='function') {
           rPlot.on('plotly_click',rHandlePlotClick);rPlot._rClickBound=true;
         }
@@ -7094,20 +7450,21 @@ def build_interactive_lattice_html(lattice) -> str:
       if(rActiveStep>1){
         const move=rSequences[rActiveProcess][rActiveStep-1];
         const targetStar=rEndpointFix[move];
-        const targetText=targetStar===null||targetStar===undefined?'':` Fixed destination-local P${targetStar} is applied AFTER the four editable source-interface projectors in both process orders. It is shown with * on the canvas and is not part of the editable source-star list.`;
-        const extraText=move==='M21'&&rExtraM21Star!==null?` Fixed P${rExtraM21Star} is applied once after the four editable interface stars.`:'';
+        const targetText=targetStar===null||targetStar===undefined?'':` Fixed destination-local P${targetStar} is applied AFTER the selected source-interface projectors in both process orders. It is shown with * on the canvas and is not part of the editable source-star list.`;
+        const extraText=move==='M21'&&rExtraM21Star!==null?` Fixed P${rExtraM21Star} is applied once after the selected interface stars.`:'';
         rFixedXNote.textContent=(move==='M21'
           ? `Mandatory interface operation: X at position 2 = qubit ${rGeom.q2} (applied exactly once, after the fresh 2→1 segment). Do NOT enter this qubit again below.`
           : 'There is no mandatory source X for this movement. Additional interface X corrections are editable below.')+extraText+targetText;
         rEditX.value=rAdjust[move].x.join(', ');
         rEditStars.value=rAdjust[move].stars.join(', ');
+        rEditStars.disabled=rSourceProjectionsSelect.value==='charge';
         rSaveAdjust.disabled=false;
       }else{
         rFixedXNote.textContent='';rEditX.value='';rEditStars.value='';rSaveAdjust.disabled=true;
       }
       rUpdateStatus(events,active);rValidateSelected();setTimeout(rResize,220);
     }
-    function rUpdateButtons(){for(const b of rStepButtons){const seq=b.dataset.rProcess,st=Number(b.dataset.rStep);b.classList.toggle('active',rActiveProcess===seq&&rActiveStep===st);b.classList.toggle('r-done',rCompleted[seq]>=st);}}
+    function rUpdateButtons(){for(const b of rStepButtons){const seq=b.dataset.rProcess,st=Number(b.dataset.rStep);b.classList.toggle('active',rActiveProcess===seq&&rActiveStep===st);b.classList.toggle('r-done',rCompleted[seq]>=st);b.disabled=rSourceProjectionsSelect.value==='charge'&&rChargePlan?.ok===false&&st>1;}}
     function rUpdateStatus(events,active){
       const counts={X:0,R:0,Rdag:0,CZ:0,P:0};events.forEach(e=>counts[e.type]++);
       const fluxes=rFluxIds(rUnitaryOnly(events));
@@ -7124,10 +7481,18 @@ def build_interactive_lattice_html(lattice) -> str:
           violatedStage='This checkpoint has zero postselection weight, so violated-star readout is not shown.';
         }
       }catch(_err){}
-      const diff=rActiveStep>1?
+      const chargeStage=rSourceProjectionsSelect.value==='charge'?rChargePlan?.stages?.[rActiveProcess]?.[rActiveStep-1]:null;
+      const diff=rSourceProjectionsSelect.value==='charge'?
+        (rActiveStep===1?`Clean splitting endpoint P+: ${rChargePlan?.stages?.A?.[0]?.cleanStars?.map(id=>'A'+id).join(', ')||'not available'}. `:
+          (chargeStage?.zQubits?`Transport electric charge (${chargeStage.colour}) from A${chargeStage.fromStar} to A${chargeStage.toStar}: ${chargeStage.zQubits.map(id=>'Z'+id).join(' ')}; all source stars: ${chargeStage.projectedSourceStars.map(id=>'A'+id).join(', ')}; clean destination ${chargeStage.cleanDestinationProjector===null?'already fixed':'P+'+chargeStage.cleanDestinationProjector}.`:
+            `Charge-aware plan blocked: ${rChargePlan?.reason||'not available'}`))+
+        (violatedStage?` ${violatedStage}`:'')
+        :rActiveStep>1?
         `${active==='M21'?`Fixed X at position 2: q${rGeom.q2}; `:''}Additional interface X: ${rAdjust[active].x.length?rAdjust[active].x.join(', '):'none'}; source-interface stars: ${rAdjust[active].stars.map(id=>'A'+id).join(', ')||'none'}; ${active==='M21'&&rExtraM21Star!==null?'fixed extra P'+rExtraM21Star+'; ':''}${rEndpointFix[active]!=null?'fixed endpoint-local P'+rEndpointFix[active]+' (after source projections); ':''}${violatedStage?`; ${violatedStage}`:''}`:(`Splitting preparation: ${rInitialSplittingStars.length?rInitialSplittingStars.map(id=>'P'+id).join(' → '):'no fixed splitting projections on this geometry'}; ${violatedStage}`);
       document.getElementById('r-stage-caption').innerHTML=`<strong>${rEscape(label)}</strong><div>${rEscape(value)}</div><div>${rEscape(diff)}</div>`;
-      if(rCompleted.A===4 && rCompleted.B===4)rComputeR();
+      if(rSourceProjectionsSelect.value==='charge'&&rChargePlan?.ok===false)
+        rCalc.innerHTML=`<p class="r-error"><strong>Transport blocked:</strong> ${rEscape(rChargePlan.reason)}. Choose the 8-step geometry or prepare a different splitting fusion channel.</p>`;
+      else if(rCompleted.A===4 && rCompleted.B===4)rComputeR();
       else rCalc.innerHTML=`<p><strong>Not evaluated yet.</strong> Complete both four-stage processes. For each move, examine the suggested interface X and projector star IDs and correct them as needed.</p><div class="r-math">R<sub>candidate</sub> = &lt;Ψ<sub>2</sub>|Ψ<sub>1</sub>&gt; / (‖Ψ<sub>1</sub>‖‖Ψ<sub>2</sub>‖)</div>`;
     }
     function rFormatComplex(z){return `${z.re.toFixed(6)} ${z.im<0?'−':'+'} ${Math.abs(z.im).toFixed(6)} i`;}
@@ -7207,7 +7572,7 @@ def build_interactive_lattice_html(lattice) -> str:
           `<td>${x.boundary.perEndpoint.map(o=>'q'+o.endpoint+': '+o.quantumCleanCount+'/'+o.geometricCount+(o.quantumOK?' ✓':' ✗')).join('<br>')}</td>`+
           `<td>${x.fluxCount} Bₜ=−1 ${x.endpointsOK?'✓':'✗'}${x.postselectionAlive?'':' (zero branch)'}</td></tr>`;
       }
-      html+='</tbody></table><p class="r-caveat">A clean buffer star is a complete Aₛ with ⟨Aₛ⟩=+1 and no excited Bₜ sharing its six X-tip qubits. At least one clean corridor star is required between each actual pair of endpoints, AND one complete clean star is required on the outward boundary side of each occupied endpoint, at every completed stage. This six-step geometry cannot meet the previous two-star diagonal corridor requirement with the same 2.5-unit endpoint exclusion. Passing the gap check alone does not guarantee that all endpoint fluxes or fusion data are correct.</p></details>';
+      html+='</tbody></table><p class="r-caveat">A clean buffer star is a complete Aₛ with ⟨Aₛ⟩=+1 and no excited Bₜ sharing its six X-tip qubits. At least one clean corridor star is required between each actual pair of endpoints, AND one complete clean star is required on the outward boundary side of each occupied endpoint, at every completed stage. The workbench enforces a minimum two-complete-star geometric corridor, and independently audits quantum cleanliness. Passing the gap check alone does not guarantee that all endpoint fluxes or fusion data are correct.</p></details>';
       return html;
     }
     function rComputeR(){
@@ -7226,6 +7591,8 @@ def build_interactive_lattice_html(lattice) -> str:
           section+='<p class="r-symbolic-badge">Phase-sensitive symbolic calculation · no amplitude enumeration</p>';
           if(first.dead||second.dead){
             section+='<p class="r-error">R is undefined: '+[first.dead?'process (1)':null,second.dead?'process (2)':null].filter(Boolean).join(' and ')+' has a zero-probability projection. A factor w cannot normalize the zero vector.</p>';
+            const failed=[...first.projectionLog.map(x=>({...x,process:'(1)'})),...second.projectionLog.map(x=>({...x,process:'(2)'}))].filter(x=>x.p===0);
+            section+=`<p class="r-error"><strong>Exact zero branches:</strong> ${failed.map(x=>`process ${x.process}, step ${x.step}, P+ at A${x.starId}`).join('; ')||'none recorded'}. The four selected source stars can have product eigenvalue −1: it is then algebraically impossible for all four Aₛ to equal +1 simultaneously. Increasing the spine length alone cannot repair that condition.</p>`;
             section+=rWeightTable(first,'A')+rWeightTable(second,'B');
             rLastSymbolicReport={status:'zero-postselection',engine:rExactCache.metadata(),kind:rSelectedKind,geometry:rGeom,adjustments:rAdjust,splittingProjectors:rInitialSplittingStars,extraM21Projector:rExtraM21Star,destinationLocalProjectors:rEndpointFix,eventsA:A,eventsB:B,projectorsA:first.projectionLog,projectorsB:second.projectionLog};
             section+='<button class="btn" id="r-export-symbolic">Export calculation JSON</button>';
@@ -7240,7 +7607,7 @@ def build_interactive_lattice_html(lattice) -> str:
           const checked=[...new Set([...A,...B].filter(ev=>ev.type==='P').map(ev=>ev.starId))];
           const starA=checked.map(id=>({id,value:rExactCache.starExpectation(first,id)}));
           const starB=checked.map(id=>({id,value:rExactCache.starExpectation(second,id)}));
-          const chosenEndpointStars=[...new Set([rEndpointFix.M0,rEndpointFix.Y].filter(id=>id!==null&&id!==undefined))];
+          const chosenEndpointStars=rSourceProjectionsSelect.value==='charge'?[]:[...new Set([rEndpointFix.M0,rEndpointFix.Y].filter(id=>id!==null&&id!==undefined))];
           const endpointStarChecks=chosenEndpointStars.map(id=>({id,
             process1:rExactCache.starExpectation(first,id),
             process2:rExactCache.starExpectation(second,id)}));
@@ -7272,7 +7639,10 @@ def build_interactive_lattice_html(lattice) -> str:
             :'INCONCLUSIVE — final states are not related by a unit-magnitude phase';
           section+=`<div class="r-math">Normalized ⟨ψ₂|ψ₁⟩ = <strong>${rFormatComplex(w)}</strong><br>Exact form: ${rExactForm(exact)}<br>|overlap| = ${mag.toFixed(8)}${phase===null?'':`; arg / π = ${phase.toFixed(6)}`}<br>Final normalized norms: ${rNumber(n1)}, ${rNumber(n2)}</div>`;
           section+=`<p><strong>${status}</strong></p>`;
-          section+=`<p><strong>Chosen local endpoint sectors:</strong> ${endpointStarChecks.map(s=>'A'+s.id+': ⟨A⟩ in process (1) = '+rNumber(s.process1)+', process (2) = '+rNumber(s.process2)).join('; ')||'no unique outward destination-local star available on this geometry'}. The fixed destination projectors follow the four source-interface projectors.</p>`;
+          if(unrestoredA.length||unrestoredB.length||rSourceProjectorCount()===2){
+            section+=`<p class="r-error"><strong>Source-charge restoration is not certified.</strong> The two-P+ mode leaves unprojected nearby stars; an exact ±i phase here is a property of these specific postselected circuits, not proof of a topological exchange. Vacated position 2: process (1) ${unrestoredA.length?unrestoredA.map(x=>'A'+x.id+' = '+rNumber(x.value)).join(', '):'all +1'}; process (2) ${unrestoredB.length?unrestoredB.map(x=>'A'+x.id+' = '+rNumber(x.value)).join(', '):'all +1'}. No large-patch splitting-sector projector has been independently calibrated.</p>`;
+          }
+          section+=rSourceProjectionsSelect.value==='charge'?`<p><strong>Charge-aware endpoint selection:</strong> each flux-free violated destination star was projected only if necessary, after its electric Z-string correction. The initial pair uses the two uniquely clean splitting stars; no fixed legacy destination projector is used.</p>`:`<p><strong>Chosen local endpoint sectors:</strong> ${endpointStarChecks.map(s=>'A'+s.id+': ⟨A⟩ in process (1) = '+rNumber(s.process1)+', process (2) = '+rNumber(s.process2)).join('; ')||'no unique outward destination-local star available on this geometry'}. The fixed destination projectors follow the selected source-interface projectors.</p>`;
           section+=`<p><strong>Single-star comparison:</strong> ${allSingleStarMismatch.length===0?'All '+starData.length+' complete-star expectations agree between the two final states.':'Different expectations at '+allSingleStarMismatch.length+' complete star(s): '+allSingleStarMismatch.map(x=>'A'+x.id).join(', ')+'.'} ${allSingleStarMismatch.length===0&&mag<1-1e-9?'Equal individual Aₛ expectations and identical triangle syndromes do not imply identical endpoint quantum states.':''}</p>`;
           section+=`<p><strong>Required one-star inter-endpoint buffer:</strong> process (1): ${gapA.quantumClean} clean out of ${gapA.geometricCount} complete corridor stars; process (2): ${gapB.quantumClean} clean out of ${gapB.geometricCount}. ${gapA.quantumOK&&gapB.quantumOK?'Both final endpoint gaps have at least one star with flux-free adjacent triangles and ⟨Aₛ⟩=+1.':'Insufficient clean-star separation in one or both final states. Correct the microscopic movement before interpreting a phase.'}</p>`;
           if(!passes&&mag<1-1e-9)section+='<p class="r-error">The output states are not proportional. Normalization is already included; it cannot turn a magnitude below one into a valid exchange phase.</p>';
@@ -7286,7 +7656,7 @@ def build_interactive_lattice_html(lattice) -> str:
           section+='<p class="r-caveat">The positive w factors normalize these specific successful branches. This alone does not establish state-independent success probability or preservation of a multidimensional fusion space. This longer-arm geometry changes the generated ribbons; heuristic interface operations may require recalibration, and no R phase is accepted if the clean-star buffer fails.</p>';
           const elapsed=performance.now()-start;
           section+=`<p class="r-caveat">Calculation and selected-star checks: ${elapsed.toFixed(1)} ms on this browser.</p><button class="btn" id="r-export-symbolic">Export calculation JSON</button>`;
-          rLastSymbolicReport={status,kind:rSelectedKind,geometry:rGeom,adjustments:rAdjust,splittingProjectors:rInitialSplittingStars,extraM21Projector:rExtraM21Star,destinationLocalProjectors:rEndpointFix,m21SyndromeCalibration:rM21SyndromeSuggestion,engine:rExactCache.metadata(),normalization:'positive normalization after every successful star projector',eventsA:A,eventsB:B,projectionGroupsA:rWeightGroups(first,'A'),projectionGroupsB:rWeightGroups(second,'B'),projectorsA:first.projectionLog,projectorsB:second.projectionLog,rawNormA:rawN1,rawNormB:rawN2,normalizedNormA:n1,normalizedNormB:n2,rawOverlap:z,overlap:w,exactOverlap:exact,exactRawOverlap:rawExact,magnitude:mag,phasePi:phase,selectedStarExpectationsA:starA,selectedStarExpectationsB:starB,endpointStarChecks,allSingleStarMismatch,vacatedSourceStarsA:vacatedA,vacatedSourceStarsB:vacatedB,bufferA:gapA,bufferB:gapB,allStageBufferAudit:stageAudit,boundaryClearanceAllStages:stageAudit.every(x=>x.boundaryOK),triangleIdsA:cA.fluxIds,triangleIdsB:cB.fluxIds,timeMs:elapsed};
+          rLastSymbolicReport={status,kind:rSelectedKind,geometry:rGeom,chargeTransport:rSourceProjectionsSelect.value==='charge'?{ok:rChargePlan?.ok,reason:rChargePlan?.reason,initialProjectors:rChargePlan?.initialProjectors,stages:rChargePlan?.stages,perMove:rChargePlan?.perMove}:null,adjustments:rAdjust,splittingProjectors:rInitialSplittingStars,extraM21Projector:rExtraM21Star,destinationLocalProjectors:rEndpointFix,m21SyndromeCalibration:rM21SyndromeSuggestion,engine:rExactCache.metadata(),normalization:'positive normalization after every successful star projector',eventsA:A,eventsB:B,projectionGroupsA:rWeightGroups(first,'A'),projectionGroupsB:rWeightGroups(second,'B'),projectorsA:first.projectionLog,projectorsB:second.projectionLog,rawNormA:rawN1,rawNormB:rawN2,normalizedNormA:n1,normalizedNormB:n2,rawOverlap:z,overlap:w,exactOverlap:exact,exactRawOverlap:rawExact,magnitude:mag,phasePi:phase,selectedStarExpectationsA:starA,selectedStarExpectationsB:starB,endpointStarChecks,allSingleStarMismatch,vacatedSourceStarsA:vacatedA,vacatedSourceStarsB:vacatedB,bufferA:gapA,bufferB:gapB,allStageBufferAudit:stageAudit,boundaryClearanceAllStages:stageAudit.every(x=>x.boundaryOK),triangleIdsA:cA.fluxIds,triangleIdsB:cB.fluxIds,timeMs:elapsed};
           if(token!==rCalcToken)return;
           rCalc.innerHTML=section;setTimeout(rResize,120);
         }catch(e){rCalc.innerHTML=section+'<p class="r-error">Symbolic evaluation failed: '+rEscape(e.message)+'</p>';console.error(e);}
@@ -7327,8 +7697,8 @@ def build_interactive_lattice_html(lattice) -> str:
       const spectatorUnchanged=rSameIds(beforeSpectator,results[3].spectatorIds);
       const sourceClean=results[2].fluxNearSource.length===0;
       // Check EVERY complete star intersecting the vacated interface region,
-      // not only the selected projectors. On the 6-step junction there are
-      // four complete source stars inside this 2.1-unit neighborhood.
+      // not only the selected projectors. The four complete source stars in the 2.1-unit neighborhood remain
+      // audited even if only two are selected for the exploratory protocol.
       const sourceCenter=rPoint(info.source);
       const interfaceStarIds=starData.filter(st=>Math.hypot(st.center[0]-sourceCenter.x,st.center[1]-sourceCenter.y)<=2.1+1e-7).map(st=>st.id);
       const unrestoredInterface=state?interfaceStarIds.filter(id=>{
@@ -7552,6 +7922,7 @@ def build_interactive_lattice_html(lattice) -> str:
     }
     function rSymComplex(result){
       if(result.zero)return {re:0,im:0};
+      if(result.aggregate)return result.value;
       const rt=Math.SQRT1_2,root=[[1,0],[rt,rt],[0,1],[-rt,rt],[-1,0],[-rt,-rt],[0,-1],[rt,-rt]][rSymMod8(result.phase8)];
       const a=2**result.power;return {re:a*root[0],im:a*root[1]};
     }
@@ -7560,6 +7931,7 @@ def build_interactive_lattice_html(lattice) -> str:
         this.sites=sites;this.stars=stars;this.triangles=triangles;this.n=stars.length;
         if(!this.n)throw Error('The reference patch needs at least one complete star.');
         this.qIndex=new Map(sites.map((q,i)=>[Number(q.id??q.site_id),i]));
+        this.triangleById=new Map(triangles.map(t=>[Number(t.id),t]));
         this.sIndex=new Map(stars.map((s,i)=>[Number(s.id),i]));
         if(this.qIndex.size!==sites.length||this.sIndex.size!==stars.length)throw Error('Duplicate site/star IDs.');
         this.siteMask=Array(sites.length).fill(0n);this.starX=[];this.starEdges=[];this.basis=new Map();
@@ -7582,7 +7954,71 @@ def build_interactive_lattice_html(lattice) -> str:
       sid(id){const i=this.sIndex.get(Number(id));if(i===undefined)throw Error('Unknown complete star '+id);return i;}
       solveOffset(delta){let shift=0n;while(delta){const p=delta.toString(2).length-1,old=this.basis.get(p);if(!old)return null;delta^=old.vec;shift^=old.comb;}return shift;}
       state(){return {poly:new RPhasePolynomial(this.n),t:Array.from({length:this.n},(_,j)=>1n<<BigInt(j)),tc:0n,off:0n,phase8:0,logScale:-this.n/2,logSuccess:0,outcomes:[],projectionLog:[],dead:false,history:[]};}
-      copy(s){return {poly:s.poly.clone(),t:s.t.slice(),tc:s.tc,off:s.off,phase8:s.phase8,logScale:s.logScale,logSuccess:s.logSuccess,outcomes:s.outcomes.slice(),projectionLog:s.projectionLog.map(v=>({...v})),dead:s.dead,history:s.history.map(e=>({...e,qubits:e.qubits?.slice()}))};}
+      copy(s){if(s.composite)return {composite:true,parts:s.parts.map(p=>this.copy(p)),dead:s.dead,logSuccess:s.logSuccess,logScale:s.logScale,outcomes:s.outcomes.slice(),projectionLog:s.projectionLog.map(v=>({...v})),history:s.history.map(v=>({...v,qubits:v.qubits?.slice()}))};return {poly:s.poly.clone(),t:s.t.slice(),tc:s.tc,off:s.off,phase8:s.phase8,logScale:s.logScale,logSuccess:s.logSuccess,outcomes:s.outcomes.slice(),projectionLog:s.projectionLog.map(v=>({...v})),dead:s.dead,history:s.history.map(e=>({...e,qubits:e.qubits?.slice()}))};}
+
+      scale(s,amount){if(s.composite){for(const part of s.parts)this.scale(part,amount);s.logScale=(s.logScale||0)+amount;}else s.logScale+=amount;}
+      compositeProject(s,ev) {
+        const parts=s.composite?s.parts:[this.copy(s)];
+        const prior=this.normSquared(s);
+        if(!Number.isFinite(prior)||prior<=0)throw Error('Cannot project a zero-norm input.');
+        const built=[];
+        if(ev.type==='SP') {
+          const t=validateSemionTriangle(ev.spTriangleId,ev.starIds);
+          const loop=semionLoopAt(t);
+          for(const old of parts) {
+            let acted=this.copy(old);
+            for(let k=0;k<4;k++) {
+              if(k){for(const gate of loop)this.gate(acted,gate);}
+              const term=this.copy(acted);
+              term.logScale-=2; // spectral coefficient 1/4
+              if(ev.sign===-1 && (k%2))term.phase8=rSymMod8(term.phase8+4);
+              built.push(term);
+            }
+          }
+        } else {
+          for(const old of parts) {
+            const no=this.copy(old),yes=this.copy(old);
+            no.logScale-=1;yes.logScale-=1;
+            this.applyStar(yes,ev.starId);
+            if(ev.sign===-1)yes.phase8=rSymMod8(yes.phase8+4);
+            built.push(no,yes);
+          }
+        }
+        if(built.length>64)throw Error('Too many coherent projector branches (limit 64). Save a separate state or simplify the circuit.');
+        const next={composite:true,parts:built,dead:false,
+          logSuccess:s.logSuccess,logScale:s.logScale||0,
+          outcomes:s.outcomes.slice(),projectionLog:s.projectionLog.map(v=>({...v})),
+          history:s.history.map(v=>({...v,qubits:v.qubits?.slice()}))};
+        next.history.push({...ev,qubits:[]});
+        const after=this.normSquared(next);let p=after/prior;
+        if(p<0&&p>-1e-10)p=0;
+        if(p>1+1e-8)throw Error('Projector probability exceeds one: invalid loop or numerical instability.');
+        p=Math.max(0,Math.min(1,p));
+        // For a genuine orthogonal projector, probability 1 means the input
+        // is already in the selected eigenspace. Preserve its original compact
+        // symbolic representation rather than introducing four identical,
+        // coherently cancelling branches at every subsequent star diagnostic.
+        if (p>=1-1e-12) {
+          s.history.push({...ev,qubits:[]});
+          s.outcomes.push(1);
+          s.projectionLog.push({type:ev.type,starId:ev.starId??null,
+            spTriangleId:ev.spTriangleId??null,sign:ev.sign,p:1,w:1,log2p:0});
+          return;
+        }
+        if(!(p>1e-13)){
+          next.dead=true;next.parts=[];next.logSuccess=-Infinity;
+        }else{
+          this.scale(next,-Math.log2(after)/2);
+          next.logSuccess+=Math.log2(p);
+        }
+        next.outcomes.push(p);
+        next.projectionLog.push({type:ev.type,starId:ev.starId??null,
+          spTriangleId:ev.spTriangleId??null,sign:ev.sign,p,
+          w:p>0?1/Math.sqrt(p):null,log2p:p>0?Math.log2(p):-Infinity});
+        Object.assign(s,next);
+      }
+      normSquared(s){const v=rSymComplex(this.innerExact(s,s));if(Math.abs(v.im)>2e-7)throw Error('Norm has an imaginary component.');return Math.max(0,v.re);}
+
       virtual(s,mask){let m=0n;for(const i of rSymIndices(mask))m^=s.t[i];return {mask:m,c:rSymParity(s.tc&mask)};}
       physical(s,i,extraVirtual=0n,includeOff=true){const f=this.virtual(s,this.siteMask[i]);f.c^=rSymParity(extraVirtual&this.siteMask[i]);if(includeOff)f.c^=Number((s.off>>BigInt(i))&1n);return f;}
       residual(s,sid){
@@ -7593,6 +8029,20 @@ def build_interactive_lattice_html(lattice) -> str:
       }
       applyStar(s,id){const sid=this.sid(id),f=this.residual(s,sid);s.poly.parity(2,f.mask,f.c);s.tc^=1n<<BigInt(sid);}
       innerExact(A,B,explain=false){
+        if(A.composite||B.composite){
+          const terms=[];
+          for(const a of A.composite?A.parts:[A])for(const b of B.composite?B.parts:[B]){
+            const t=this.innerExact(a,b,explain);if(!t.zero)terms.push(t);
+          }
+          const sum=ipExactSumZero();let val={re:0,im:0},numeric=false;
+          for(const t of terms) {
+            const z=rSymComplex(t);val.re+=z.re;val.im+=z.im;
+            if(!numeric)try{ipAddExactTerm(sum,ipCRational(ipRational(1n)),t);}catch(_){numeric=true;}
+          }
+          const exact=numeric?null:ipExactSumResult(sum);
+          return {aggregate:true,terms,zero:exact?exact.zero:Math.hypot(val.re,val.im)<1e-12,
+            value:exact?exact.value:val,text:exact?exact.text:null,decimal:numeric};
+        }
         const stat=this.stats;stat.contractions++;
         if(A.dead||B.dead)return {zero:true,power:-Infinity,phase8:0};
         const shift=this.solveOffset(A.off^B.off);
@@ -7625,7 +8075,7 @@ def build_interactive_lattice_html(lattice) -> str:
         this.lastContraction={...result};return result;
       }
       overlap(A,B){return rSymComplex(this.innerExact(A,B));} // <B|A>, full phase retained
-      norm(s){if(s.dead)return 0;const n=this.innerExact(s,s);if(n.zero)return 0;if(n.phase8!==0)throw Error('Norm contraction is not positive real.');return 2**(n.power/2);}
+      norm(s){if(s.dead)return 0;if(s.composite)return Math.sqrt(this.normSquared(s));const n=this.innerExact(s,s);if(n.zero)return 0;if(n.phase8!==0)throw Error('Norm contraction is not positive real.');return 2**(n.power/2);}
       rawNorm(s){return s.dead?0:2**(s.logSuccess/2);}
       project(s,id,meta={}){
         if(s.dead){s.outcomes.push(0);s.projectionLog.push({starId:id,p:0,w:null,step:meta.step??null,move:meta.move??null,unreachable:true});return;}
@@ -7644,6 +8094,15 @@ def build_interactive_lattice_html(lattice) -> str:
         s.projectionLog.push({starId:id,p,w:2**(-logp/2),log2p:logp,step:meta.step??null,move:meta.move??null,variables:after.variables,freeVariables:after.freeVariables});
       }
       gate(s,ev){
+        if(ev.type==='SP'||(s.composite&&ev.type==='P')){
+          if(s.dead)return;
+          this.compositeProject(s,ev);return;
+        }
+        if(s.composite){
+          if(s.dead)return;
+          for(const part of s.parts)this.gate(part,ev);
+          s.history.push({...ev,qubits:ev.qubits?.slice()});return;
+        }
         s.history.push({...ev,qubits:ev.qubits?.slice()});
         if(ev.type==='P'){
           if (ev.autoTrivial === true && ev.sign === 1 && !s.dead) {
@@ -7655,6 +8114,13 @@ def build_interactive_lattice_html(lattice) -> str:
         }
         if(s.dead)return;
         if(ev.type==='A'){this.applyStar(s,ev.starId);return;}
+        if(ev.type==='B'){
+          const triangle=this.triangleById.get(ev.triangleId);
+          if(!triangle)throw Error('Unknown complete Bₜ triangle '+ev.triangleId);
+          // Bₜ = Z_a Z_b Z_c (unitary). Record one B event, not three Z events.
+          for(const q of triangle.qubits){const f=this.physical(s,this.index(q));s.poly.parity(2,f.mask,f.c);}
+          return;
+        }
         const ids=(ev.qubits||[]).map(q=>this.index(q));const a=ids[0],b=ids[1];
         if(ev.type==='X'){s.off^=1n<<BigInt(a);return;}
         if(ev.type==='Z'){const f=this.physical(s,a);s.poly.parity(2,f.mask,f.c);return;}
@@ -7666,13 +8132,21 @@ def build_interactive_lattice_html(lattice) -> str:
         throw Error('Unsupported symbolic gate '+ev.type);
       }
       run(events){
-        const key=JSON.stringify(events.map(e=>[e.type,e.qubits??null,e.starId??null,e.sign??1,e.step??null,e.move??null,e.autoTrivial===true]));
+        const key=JSON.stringify(events.map(e=>[e.type,e.qubits??null,e.starId??null,e.triangleId??null,e.sign??1,e.step??null,e.move??null,e.autoTrivial===true,e.spTriangleId??null,e.starIds??null]));
         const old=this.prefixCache.get(key);if(old)return this.copy(old);
         const s=this.state();for(const ev of events)this.gate(s,ev);
         if(this.prefixCache.size>=24)this.prefixCache.delete(this.prefixCache.keys().next().value);
         this.prefixCache.set(key,this.copy(s));return s;
       }
-      starExpectation(s,id){if(s.dead)return NaN;const acted=this.copy(s);this.applyStar(acted,id);const z=this.overlap(acted,s);if(Math.abs(z.im)>1e-8)throw Error('Star expectation is not real.');return Math.abs(z.re)<1e-12?0:z.re;}
+      starExpectation(s,id){
+        if(s.dead)return NaN;
+        const acted=this.copy(s);
+        if(acted.composite)for(const part of acted.parts)this.applyStar(part,id);
+        else this.applyStar(acted,id);
+        const z=this.overlap(acted,s),norm=this.normSquared(s);
+        if(Math.abs(z.im)>1e-8)throw Error('Star expectation is not real.');
+        return Math.abs(z.re)<1e-12?0:z.re/norm;
+      }
       zStringReference(qubits){
         let qbits=0n,parity=0n;
         for(const q of qubits){const i=this.index(q);qbits^=1n<<BigInt(i);parity^=this.siteMask[i];}
@@ -7702,6 +8176,8 @@ def build_interactive_lattice_html(lattice) -> str:
     });
 
     rSelect.addEventListener('change',()=>rSetup(rSelect.value));
+    rArmStepsSelect.addEventListener('change',()=>rSetup(rSelect.value));
+    rSourceProjectionsSelect.addEventListener('change',()=>rSetup(rSelect.value));
     // Click the second canvas to edit interface X and star projector choices.
     function rHandlePlotClick(event){
       if(!rGeom||rActiveStep<=1||!event?.points?.length)return;
@@ -7736,10 +8212,12 @@ def build_interactive_lattice_html(lattice) -> str:
         rCalc.innerHTML='<p class="r-error">Invalid qubit or complete-star ID.</p>';return;
       }
       if(qs.length>8||stars.length>8){rCalc.innerHTML='<p class="r-error">Interface has too many proposed corrections; review the geometry.</p>';return;}
-      if((move==='M21'||move==='M0')&&stars.length!==4){rCalc.innerHTML='<p class="r-error">Parallel movement requires exactly four editable SOURCE-interface stars. Any fixed destination-local projector is separate and applied afterward.</p>';return;}
+      if((move==='M21'||move==='M0')&&stars.length!==rSourceProjectorCount()){
+        rCalc.innerHTML=`<p class="r-error">Parallel movement in this protocol requires ${rSourceProjectorCount()} editable SOURCE-interface stars. Any fixed destination-local projector is separate.</p>`;return;
+      }
       if(stars.includes(rEndpointFix[move])){rCalc.innerHTML=`<p class="r-error">P${rEndpointFix[move]} is already included as the fixed destination-local projector for this movement; do not duplicate it in the source list.</p>`;return;}
       if(move==='M21'&&rExtraM21Star!==null&&stars.includes(rExtraM21Star)){
-        rCalc.innerHTML=`<p class="r-error">P${rExtraM21Star} is already included as an additional fixed M(2→1) projector. Remove it from the four-star source list.</p>`;return;
+        rCalc.innerHTML=`<p class="r-error">P${rExtraM21Star} is already included as an additional fixed M(2→1) projector. Remove it from the selected source-star list.</p>`;return;
       }
       if(move==='M21'&&qs.includes(rGeom.q2)){
         rCalc.innerHTML=`<p class="r-error">Position 2 (qubit ${rGeom.q2}) already receives one mandatory interface X. Remove it from the additional X list to avoid X²=I.</p>`;
@@ -7749,7 +8227,14 @@ def build_interactive_lattice_html(lattice) -> str:
       if(new Set(qs).size!==qs.length||new Set(stars).size!==stars.length){
         rCalc.innerHTML='<p class="r-error">Please remove duplicate qubit or star IDs.</p>';return;
       }
-      rAdjust[move]={x:qs,stars};rCalcToken++;rValidationToken++;rRenderStep();
+      rAdjust[move]={x:qs,stars};
+      if(rSourceProjectionsSelect.value==='charge'){
+        rChargeEvents=null;
+        try{rChargePlan=rBuildChargeTransportPlan();rChargeEvents=rChargePlan.events||null;}
+        catch(err){rChargePlan={ok:false,reason:err.message};rChargeEvents=null;}
+        if(!rChargePlan.ok)rCalc.innerHTML='<p class="r-error">'+rEscape(rChargePlan.reason)+'</p>';
+      }
+      rExactCache=null;rCalcToken++;rValidationToken++;rRenderStep();
     });
 
     rCheckpointSelect.addEventListener('change',()=>{
@@ -7774,7 +8259,7 @@ def build_interactive_lattice_html(lattice) -> str:
       const point = eventData.points[0];
       // Star-selection clicks use the polygon hit test above. Returning here
       // prevents a center-marker click from also applying a qubit operator.
-      if (isProjectorMode()) return;
+      if (isPolygonSelectionMode()) return;
       if (expectationMode) {
         if (point.data && point.data.name==="inspect-centers") {
           const id=Number(point.customdata);
@@ -7792,6 +8277,18 @@ def build_interactive_lattice_html(lattice) -> str:
         || "";
       if (traceName === "applied-projectors") {
         if (currentMode === "ERASE") handleEraseProjector(Number(point.customdata));
+        return;
+      }
+      if (traceName === 'applied-semion-projectors') {
+        if (currentMode==='ERASE') handleEraseSemionProjector(Number(point.customdata));
+        return;
+      }
+      if (traceName === 'applied-hamiltonian-stars') {
+        if(currentMode==='ERASE')handleEraseHamiltonian('A',Number(point.customdata));
+        return;
+      }
+      if (traceName === 'applied-hamiltonian-triangles') {
+        if(currentMode==='ERASE')handleEraseHamiltonian('B',Number(point.customdata));
         return;
       }
       if (traceName === "m2-options") {
